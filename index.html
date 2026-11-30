@@ -95,11 +95,11 @@
                 <span id="live-niveau" style="font-size:1rem; text-transform:uppercase; color:#94a3b8; font-weight:bold; display:block;">Niveau 1</span>
                 <div id="live-blinds" style="font-size:2rem; font-weight:bold; color:#f8fafc; margin:0.25rem 0;">50 / 100 (Ante 50)</div>
                 <div id="live-chrono" class="font-mono" style="font-size:3rem; font-weight:900; color:#34d399; margin:0.25rem 0;">20:00</div>
-                <div style="display:flex; gap:0.5rem; justify-content:center; margin-top:0.75rem; flex-wrap:wrap; max-width:400px; margin-left:auto; margin-right:auto;">
-                    <button onclick="promptPrevLevel()" style="flex:1; padding:0.5rem; margin:0; font-size:0.875rem; background-color:#334155; color:white;">Niveau -</button>
+                <div id="master-chrono-controls" style="display:flex; gap:0.5rem; justify-content:center; margin-top:0.75rem; flex-wrap:wrap; max-width:400px; margin-left:auto; margin-right:auto;">
+                    <button onclick="promptPrevLevel()" id="btn-prev-level" style="flex:1; padding:0.5rem; margin:0; font-size:0.875rem; background-color:#334155; color:white;">Niveau -</button>
                     <button onclick="resetChrono()" id="btn-reset" style="flex:1; padding:0.5rem; margin:0; font-size:0.875rem; background-color:#e11d48; color:white;">Reset</button>
                     <button onclick="toggleChrono()" id="btn-chrono" class="btn-green" style="flex:1.5; padding:0.5rem; margin:0; font-size:0.875rem;">Start</button>
-                    <button onclick="promptNextLevel()" style="flex:1; padding:0.5rem; margin:0; font-size:0.875rem; background-color:#334155; color:white;">Niveau +</button>
+                    <button onclick="promptNextLevel()" id="btn-next-level" style="flex:1; padding:0.5rem; margin:0; font-size:0.875rem; background-color:#334155; color:white;">Niveau +</button>
                 </div>
             </div>
 
@@ -107,7 +107,7 @@
                 <div class="card" style="margin-bottom:0;">
                     <h3 style="margin-top:0; color:#fde68a; font-size:1rem;">Gestion du Live & Éliminations</h3>
                     <div class="grid-2">
-                        <div>
+                        <div id="master-elim-reint-box">
                             <label>Éliminer un joueur :</label>
                             <select id="select-eliminer">
                                 <option value="" disabled selected>-- Sélectionnez un joueur --</option>

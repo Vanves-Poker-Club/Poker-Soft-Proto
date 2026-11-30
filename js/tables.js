@@ -201,6 +201,7 @@ function renderTablesUI() {
     }
 
     ensureTablesMeta();
+    const allowDrag = !!isMaster;
 
     for (const [tNum, seats] of Object.entries(tablesGenerees)) {
         const actifsCount = seats.filter(s => s.player !== null).length;
@@ -212,10 +213,16 @@ function renderTablesUI() {
         seats.forEach(s => {
             const playerDisplay = s.player ? `<span class="seat-player">${s.player}</span>` : `<span class="seat-empty">Siège vide</span>`;
             const safePlayer = s.player ? s.player.replace(/'/g, "\\'") : '';
-            const draggableAttr = (s.player && isMaster) ? `draggable="true" ondragstart="onDragStart(event, '${tNum}', '${s.seat}', '${safePlayer}')"` : '';
-            
+            const draggableAttr = (s.player && allowDrag)
+                ? `draggable="true" ondragstart="onDragStart(event, '${tNum}', '${s.seat}', '${safePlayer}')"`
+                : `draggable="false"`;
+            const dropAttrs = allowDrag
+                ? `ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event, '${tNum}', '${s.seat}')"`
+                : '';
+            const cursorStyle = (s.player && allowDrag) ? 'cursor:grab;' : 'cursor:default;';
+
             seatsHtml += `
-                <div class="seat-item" ${draggableAttr} ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event, '${tNum}', '${s.seat}')">
+                <div class="seat-item ${allowDrag ? '' : 'no-drag'}" ${draggableAttr} ${dropAttrs} style="${cursorStyle}">
                     <span class="seat-num">Siège ${s.seat}</span>
                     ${playerDisplay}
                 </div>
@@ -223,7 +230,7 @@ function renderTablesUI() {
         });
 
         let customizerHtml = '';
-        if (isMaster) {
+        if (allowDrag) {
             const swatchesHtml = PALETTE_COULEURS_CLUB.map(c => {
                 const isActive = (c.hex.toLowerCase() === tableColor.toLowerCase()) ? 'active' : '';
                 const safeLabel = c.label.replace(/'/g, "\\'");
@@ -259,17 +266,31 @@ function renderTablesUI() {
 
 let draggedData = null;
 function onDragStart(event, tableNum, seatNum, playerName) {
-    if (!isMaster) return;
+    if (!isMaster) {
+        if (event) event.preventDefault();
+        return;
+    }
     draggedData = { tableNum, seatNum, playerName };
     event.dataTransfer.setData('text/plain', playerName);
 }
 
-function onDragOver(event) { if (!isMaster) return; event.preventDefault(); event.currentTarget.classList.add('drag-over'); }
-function onDragLeave(event) { event.currentTarget.classList.remove('drag-over'); }
+function onDragOver(event) {
+    if (!isMaster) return;
+    event.preventDefault();
+    event.currentTarget.classList.add('drag-over');
+}
+
+function onDragLeave(event) {
+    event.currentTarget.classList.remove('drag-over');
+}
 
 function onDrop(event, targetTableNum, targetSeatNum) {
     event.preventDefault();
     event.currentTarget.classList.remove('drag-over');
+    if (!isMaster) {
+        draggedData = null;
+        return;
+    }
     if (!draggedData || !checkMastershipBeforeAction()) return;
 
     const srcTable = draggedData.tableNum;

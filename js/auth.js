@@ -8,7 +8,31 @@ function checkMastershipBeforeAction() {
 
 function lockLiveInterfaceForSpectator(lock) {
     const banner = document.getElementById('spectator-banner');
-    banner.style.display = lock ? 'block' : 'none';
+    if (banner) {
+        banner.style.display = lock ? 'block' : 'none';
+    }
+
+    const showMaster = !lock;
+
+    const chronoBox = document.getElementById('master-chrono-controls');
+    if (chronoBox) {
+        chronoBox.style.display = showMaster ? 'flex' : 'none';
+    }
+
+    ['btn-prev-level', 'btn-reset', 'btn-chrono', 'btn-next-level'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = showMaster ? '' : 'none';
+    });
+
+    const elimReintBox = document.getElementById('master-elim-reint-box');
+    if (elimReintBox) {
+        elimReintBox.style.display = showMaster ? '' : 'none';
+    }
+
+    ['select-eliminer', 'btn-eliminer', 'select-reintegrer', 'btn-reintegrer'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = showMaster ? '' : 'none';
+    });
 }
 
 function mettreAJourBoutonMasterUI() {
@@ -28,6 +52,10 @@ function mettreAJourBoutonMasterUI() {
         btnMaster.innerText = "👑 Master";
         btnMaster.style.backgroundColor = "#7c3aed";
         lockLiveInterfaceForSpectator(true);
+    }
+
+    if (typeof renderTablesUI === 'function') {
+        renderTablesUI();
     }
 }
 
