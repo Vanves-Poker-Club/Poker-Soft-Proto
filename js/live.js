@@ -92,6 +92,10 @@ function consignesContiennentUneAlerte(htmlTexte) {
 }
 
 function initLive() {
+    if (typeof lockLiveInterfaceForSpectator === 'function') {
+        lockLiveInterfaceForSpectator(!isMaster);
+    }
+
     if (chronoIsRunning && chronoEndTime) {
         const changed = reconcileChronoState({ playSoundOnAdvance: false });
         if (changed && isMaster) saveGameStateToSheet();
@@ -420,11 +424,6 @@ function getStructuresMapForActiveTournoi() {
     return (appData.structures && appData.structures[type]) ? appData.structures[type] : {};
 }
 
-/**
- * Recalcule niveauActuel, chronoEndTime et secondesRestantes à partir de Date.now()
- * en consommant la durée réelle de chaque niveau franchi.
- * Retourne true si le niveau a avancé ou si la structure s'est terminée.
- */
 function reconcileChronoState(options = {}) {
     const { playSoundOnAdvance = false, logHistory = false, stopAtEnd = false } = options;
 

@@ -180,7 +180,6 @@ function syncRemoteLiveState(state) {
     }
 
     if (incomingRunning) {
-        // Si l'événement est plus récent ou si le chrono n'était pas déjà en cours, on ancre sur l'événement reçu
         if (isNewEvent || !chronoIsRunning) {
             niveauActuel = state.niveauActuel || 1;
             dureeNiveauSec = getDureeStructureSec(niveauActuel);
@@ -207,7 +206,6 @@ function syncRemoteLiveState(state) {
         if (btn) { btn.innerText = "Pause"; btn.className = "btn-amber"; }
         if (!chronoTimer) startChronoLoop(false);
     } else {
-        // En pause : on reste figé sur le niveau et les secondes de l'événement reçu
         if (chronoTimer) {
             clearInterval(chronoTimer);
             chronoTimer = null;
@@ -228,6 +226,9 @@ function syncRemoteLiveState(state) {
         if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
     }
 
+    if (typeof lockLiveInterfaceForSpectator === 'function') {
+        lockLiveInterfaceForSpectator(true);
+    }
     updateChronoUI();
     renderTablesUI();
     renderLiveHistoryUI();
@@ -323,6 +324,9 @@ function resetLocalState() {
     }
     const btn = document.getElementById('btn-chrono');
     if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
+    if (typeof lockLiveInterfaceForSpectator === 'function') {
+        lockLiveInterfaceForSpectator(!isMaster);
+    }
     updateChronoUI();
     renderTablesUI();
     renderLiveHistoryUI();
@@ -367,6 +371,9 @@ function restoreGameState(state) {
         const btn = document.getElementById('btn-chrono');
         if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
         updateChronoUI();
+    }
+    if (typeof lockLiveInterfaceForSpectator === 'function') {
+        lockLiveInterfaceForSpectator(!isMaster);
     }
     renderTablesUI();
     renderLiveHistoryUI();
@@ -461,6 +468,7 @@ function switchTab(tab) {
     }
 
     if (tab === 'live') initLive();
+    else if (tab === 'tables') renderTablesUI();
     else if (tab === 'classement') renderClassementUI();
     else if (tab === 'mtt') renderClassementGeneralMTTUI();
     else if (tab === 'sng') renderClassementGeneralSNGUI();
