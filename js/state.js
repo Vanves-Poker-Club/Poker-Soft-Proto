@@ -12,6 +12,15 @@ const PALETTE_COULEURS_CLUB = [
 const MAX_LIVE_HISTORY_ITEMS = 12;
 
 let scriptUrl = "";
+let sheetUrl = "";
+let gidClassementMTT = "";
+let gidClassementSNG = "";
+
+function getSheetTabUrl(gid) {
+    if (!sheetUrl || !gid) return "#";
+    const baseUrl = sheetUrl.split('#')[0].split('?')[0];
+    return `${baseUrl}#gid=${encodeURIComponent(String(gid).trim())}`;
+}
 
 let myClientId = localStorage.getItem('poker_client_id');
 if (!myClientId) {
