@@ -197,6 +197,7 @@ function doGet(e) {
     }
 
     const result = {
+      serverTime: Date.now(),
       joueurs: joueurs,
       tournois: tournois,
       prochainTournoiId: prochainTournoiId,
@@ -434,6 +435,13 @@ function doPost(e) {
       let allStates = {};
       let raw = sheetState.getRange("A1").getValue();
       if (raw) { try { allStates = JSON.parse(raw); } catch (e) {} }
+
+      const existing = allStates[tournoiId];
+      const existingAt = existing ? (Number(existing.eventAt) || 0) : 0;
+      const incomingAt = data.state ? (Number(data.state.eventAt) || 0) : 0;
+      if (existingAt > 0 && incomingAt > 0 && incomingAt < existingAt) {
+        return ContentService.createTextOutput(JSON.stringify({ status: "ignored_stale" })).setMimeType(ContentService.MimeType.JSON);
+      }
       
       allStates[tournoiId] = data.state;
       sheetState.getRange("A1").setValue(JSON.stringify(allStates));
