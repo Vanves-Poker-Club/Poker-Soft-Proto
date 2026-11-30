@@ -3,6 +3,23 @@ window.onload = function() {
     startRetryQueueLoop();
     mettreAJourBoutonMasterUI();
 
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') {
+            startRetryQueueLoop();
+            if (scriptUrl) {
+                startGlobalSync();
+                if (chronoIsRunning && chronoEndTime) {
+                    const changed = reconcileChronoState({ playSoundOnAdvance: true, logHistory: isMaster, stopAtEnd: true });
+                    updateChronoUI();
+                    if (changed && isMaster) {
+                        saveGameStateToSheet();
+                    }
+                }
+                syncFromServerNow();
+            }
+        }
+    });
+
     fetch('config.json')
         .then(res => {
             if (!res.ok) throw new Error("Fichier config.json introuvable.");
@@ -20,6 +37,101 @@ window.onload = function() {
         });
 };
 
+function updateClockOffsetFromPayload(data) {
+    if (data && typeof data.serverTime === 'number' && !isNaN(data.serverTime)) {
+        clockOffsetMs = Number(data.serverTime) - Date.now();
+    }
+}
+
+function isIncomingEventNewer(state) {
+    if (!state) return false;
+    const incAt = Number(state.eventAt) || 0;
+    const incId = state.eventId ? String(state.eventId) : null;
+
+    if (incAt > 0 && lastEventAt > 0) {
+        if (incAt > lastEventAt) return true;
+        if (incAt < lastEventAt) return false;
+    }
+
+    if (incId && lastEventId) {
+        return incId !== lastEventId;
+    }
+
+    return true;
+}
+
+function applyServerPayload(data) {
+    if (!data) return;
+
+    updateClockOffsetFromPayload(data);
+
+    appData.allStates = data.allStates || {};
+    appData.tournoisTermines = data.tournoisTermines || {};
+    appData.classementGeneralMTT = data.classementGeneralMTT || appData.classementGeneralMTT;
+    appData.classementGeneralSNG = data.classementGeneralSNG || appData.classementGeneralSNG;
+    if (data.structures) appData.structures = data.structures;
+
+    if (data.inscriptions) {
+        if (Date.now() - lastLocalInscriptionTime < 20000) {
+            for (const tId in appData.inscriptions) {
+                if (!data.inscriptions[tId]) data.inscriptions[tId] = {};
+                for (const joueur in appData.inscriptions[tId]) {
+                    if (data.inscriptions[tId][joueur] === undefined) {
+                        data.inscriptions[tId][joueur] = appData.inscriptions[tId][joueur];
+                    }
+                }
+            }
+        }
+        appData.inscriptions = data.inscriptions;
+        const tabInsc = document.getElementById('tab-inscriptions');
+        if (tabInsc && !tabInsc.classList.contains('hidden') && tablesGenerees === null) {
+            updateInscritsUI();
+        }
+    }
+
+    if (!document.getElementById('tab-mtt').classList.contains('hidden')) {
+        renderClassementGeneralMTTUI();
+    }
+    if (!document.getElementById('tab-sng').classList.contains('hidden')) {
+        renderClassementGeneralSNGUI();
+    }
+
+    if (!document.getElementById('tab-classement').classList.contains('hidden') && !isDraggingClassement) {
+        renderClassementUI();
+    }
+
+    if (activeTournoiId) {
+        const remoteState = appData.allStates[activeTournoiId];
+        if (remoteState) {
+            if (!isMaster) {
+                syncRemoteLiveState(remoteState);
+            } else if (chronoIsRunning && chronoEndTime) {
+                const changed = reconcileChronoState({ playSoundOnAdvance: true, logHistory: true, stopAtEnd: true });
+                updateChronoUI();
+                if (changed) saveGameStateToSheet();
+            }
+        } else {
+            lastEventId = null;
+            lastEventAt = 0;
+            tablesGenerees = null;
+            tablesMeta = {};
+            liveActionHistory = [];
+            renderTablesUI();
+            renderLiveHistoryUI();
+        }
+    }
+}
+
+function syncFromServerNow() {
+    if (!scriptUrl) return;
+    if (pendingRequests.length > 0) flushPendingQueue();
+
+    fetch(scriptUrl)
+        .then(res => res.json())
+        .then(data => applyServerPayload(data))
+        .catch(err => console.error("Erreur sync immédiate:", err));
+}
+
 function startGlobalSync() {
     if (globalSyncTimer) clearInterval(globalSyncTimer);
     const interval = isMaster ? 15000 : 30000;
@@ -30,57 +142,7 @@ function startGlobalSync() {
 
         fetch(scriptUrl)
             .then(res => res.json())
-            .then(data => {
-                appData.allStates = data.allStates || {};
-                appData.tournoisTermines = data.tournoisTermines || {};
-                appData.classementGeneralMTT = data.classementGeneralMTT || appData.classementGeneralMTT;
-                appData.classementGeneralSNG = data.classementGeneralSNG || appData.classementGeneralSNG;
-                if (data.structures) appData.structures = data.structures;
-
-                if (data.inscriptions) {
-                    if (Date.now() - lastLocalInscriptionTime < 20000) {
-                        for (const tId in appData.inscriptions) {
-                            if (!data.inscriptions[tId]) data.inscriptions[tId] = {};
-                            for (const joueur in appData.inscriptions[tId]) {
-                                if (data.inscriptions[tId][joueur] === undefined) {
-                                    data.inscriptions[tId][joueur] = appData.inscriptions[tId][joueur];
-                                }
-                            }
-                        }
-                    }
-                    appData.inscriptions = data.inscriptions;
-                    const tabInsc = document.getElementById('tab-inscriptions');
-                    if (tabInsc && !tabInsc.classList.contains('hidden') && tablesGenerees === null) {
-                        updateInscritsUI();
-                    }
-                }
-
-                if (!document.getElementById('tab-mtt').classList.contains('hidden')) {
-                    renderClassementGeneralMTTUI();
-                }
-                if (!document.getElementById('tab-sng').classList.contains('hidden')) {
-                    renderClassementGeneralSNGUI();
-                }
-
-                if (!document.getElementById('tab-classement').classList.contains('hidden') && !isDraggingClassement) {
-                    renderClassementUI();
-                }
-
-                if (activeTournoiId) {
-                    const remoteState = appData.allStates[activeTournoiId];
-                    if (remoteState) {
-                        if (!isMaster) {
-                            syncRemoteLiveState(remoteState);
-                        }
-                    } else {
-                        tablesGenerees = null;
-                        tablesMeta = {};
-                        liveActionHistory = [];
-                        renderTablesUI();
-                        renderLiveHistoryUI();
-                    }
-                }
-            })
+            .then(data => applyServerPayload(data))
             .catch(err => console.error("Erreur sync globale arrière-plan:", err));
     }, interval);
 }
@@ -88,12 +150,11 @@ function startGlobalSync() {
 function syncRemoteLiveState(state) {
     if (!state || isMaster) return;
 
-    if (state.niveauActuel && state.niveauActuel !== niveauActuel) {
-        niveauActuel = state.niveauActuel;
-        jouerBipChangementNiveau();
-    } else {
-        niveauActuel = state.niveauActuel || 1;
-    }
+    const isNewEvent = isIncomingEventNewer(state);
+    if (state.eventId) lastEventId = String(state.eventId);
+    if (state.eventAt) lastEventAt = Math.max(lastEventAt, Number(state.eventAt) || 0);
+
+    const prevNiveau = niveauActuel;
 
     tablesGenerees = state.tablesGenerees || null;
     tablesMeta = state.tablesMeta || {};
@@ -103,7 +164,7 @@ function syncRemoteLiveState(state) {
         liveActionHistory = state.liveActionHistory;
     }
     totalJoueursInitial = state.totalJoueursInitial || 0;
-    chronoIsRunning = state.chronoIsRunning || false;
+    const incomingRunning = !!state.chronoIsRunning;
 
     if (state.bloquerLastMinute !== undefined) {
         bloquerLastMinute = state.bloquerLastMinute;
@@ -118,16 +179,51 @@ function syncRemoteLiveState(state) {
         alertBox.className = consignesContiennentUneAlerte(state.derniereAlerte) ? "alert alert-action" : "alert";
     }
 
-    if (chronoIsRunning && state.chronoEndTime) {
-        chronoEndTime = state.chronoEndTime;
-        const diff = Math.ceil((chronoEndTime - Date.now()) / 1000);
-        if (diff > 0) secondesRestantes = diff;
+    if (incomingRunning) {
+        // Si l'événement est plus récent ou si le chrono n'était pas déjà en cours, on ancre sur l'événement reçu
+        if (isNewEvent || !chronoIsRunning) {
+            niveauActuel = state.niveauActuel || 1;
+            dureeNiveauSec = getDureeStructureSec(niveauActuel);
+            const eventSec = (state.secondesRestantes !== undefined && state.secondesRestantes !== null)
+                ? Math.max(0, Number(state.secondesRestantes))
+                : dureeNiveauSec;
+
+            if (state.chronoEndTime) {
+                chronoEndTime = Number(state.chronoEndTime);
+            } else if (state.eventAt) {
+                chronoEndTime = Number(state.eventAt) + (eventSec * 1000);
+            } else {
+                chronoEndTime = getEstimatedNowMs() + (eventSec * 1000);
+            }
+            secondesRestantes = eventSec;
+        }
+        chronoIsRunning = true;
+
+        reconcileChronoState({ playSoundOnAdvance: false, logHistory: false, stopAtEnd: false });
+        if (niveauActuel !== prevNiveau) {
+            jouerBipChangementNiveau();
+        }
+        const btn = document.getElementById('btn-chrono');
+        if (btn) { btn.innerText = "Pause"; btn.className = "btn-amber"; }
         if (!chronoTimer) startChronoLoop(false);
     } else {
-        if (chronoTimer) clearInterval(chronoTimer);
+        // En pause : on reste figé sur le niveau et les secondes de l'événement reçu
+        if (chronoTimer) {
+            clearInterval(chronoTimer);
+            chronoTimer = null;
+        }
         chronoIsRunning = false;
         chronoEndTime = null;
-        if (state.secondesRestantes !== undefined) secondesRestantes = state.secondesRestantes;
+        niveauActuel = state.niveauActuel || 1;
+        dureeNiveauSec = getDureeStructureSec(niveauActuel);
+        if (state.secondesRestantes !== undefined && state.secondesRestantes !== null) {
+            secondesRestantes = Math.max(0, Number(state.secondesRestantes));
+        } else {
+            secondesRestantes = dureeNiveauSec;
+        }
+        if (niveauActuel !== prevNiveau) {
+            jouerBipChangementNiveau();
+        }
         const btn = document.getElementById('btn-chrono');
         if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
     }
@@ -144,12 +240,13 @@ function loadDataFromSheet() {
     fetch(scriptUrl)
         .then(res => res.json())
         .then(data => {
+            updateClockOffsetFromPayload(data);
             appData = data;
             if (data.structures) appData.structures = data.structures;
 
             let actifDemare = null;
             let termineRecent = null;
-            const now = Date.now();
+            const now = getEstimatedNowMs();
 
             if (appData.tournois && appData.allStates) {
                 for (const t of appData.tournois) {
@@ -205,6 +302,8 @@ function loadDataFromSheet() {
 }
 
 function resetLocalState() {
+    lastEventId = null;
+    lastEventAt = 0;
     tablesGenerees = null;
     tablesMeta = {};
     totalJoueursInitial = 0;
@@ -218,7 +317,12 @@ function resetLocalState() {
     secondesRestantes = dureeNiveauSec;
     chronoEndTime = null;
     chronoIsRunning = false;
-    if (chronoTimer) clearInterval(chronoTimer);
+    if (chronoTimer) {
+        clearInterval(chronoTimer);
+        chronoTimer = null;
+    }
+    const btn = document.getElementById('btn-chrono');
+    if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
     updateChronoUI();
     renderTablesUI();
     renderLiveHistoryUI();
@@ -226,38 +330,42 @@ function resetLocalState() {
 
 function restoreGameState(state) {
     if (!state) return;
+    lastEventId = state.eventId ? String(state.eventId) : null;
+    lastEventAt = Number(state.eventAt) || 0;
+
     tablesGenerees = state.tablesGenerees || null;
     tablesMeta = state.tablesMeta || {};
     ensureTablesMeta();
     totalJoueursInitial = state.totalJoueursInitial || 0;
     joueursEliminesHistorique = state.joueursEliminesHistorique || [];
     liveActionHistory = Array.isArray(state.liveActionHistory) ? state.liveActionHistory : [];
-    bloquerLastMinute = state.bloquerLastMinute || false;
+    bloquerLastMinute = !!state.bloquerLastMinute;
     const chk = document.getElementById('chk-block-last-minute');
     if (chk) chk.checked = bloquerLastMinute;
-    
+
     niveauActuel = state.niveauActuel || 1;
     dureeNiveauSec = getDureeStructureSec(niveauActuel);
-    secondesRestantes = state.secondesRestantes || dureeNiveauSec;
-    chronoEndTime = state.chronoEndTime || null;
-    chronoIsRunning = state.chronoIsRunning || false;
+    secondesRestantes = (state.secondesRestantes !== undefined && state.secondesRestantes !== null)
+        ? Math.max(0, Number(state.secondesRestantes))
+        : dureeNiveauSec;
+    chronoEndTime = state.chronoEndTime ? Number(state.chronoEndTime) : null;
+    chronoIsRunning = !!state.chronoIsRunning;
 
-    if (chronoIsRunning && chronoEndTime) {
-        const now = Date.now();
-        const diffSec = Math.ceil((chronoEndTime - now) / 1000);
-        
-        if (diffSec > 0) {
-            secondesRestantes = diffSec;
-            startChronoLoop(false);
-        } else {
-            let tempsEcouleAbsolu = Math.floor((now - (chronoEndTime - (secondesRestantes * 1000))) / 1000);
-            let niveauxPasses = Math.floor(tempsEcouleAbsolu / dureeNiveauSec);
-            niveauActuel = Math.min(25, niveauActuel + niveauxPasses);
-            dureeNiveauSec = getDureeStructureSec(niveauActuel);
-            secondesRestantes = dureeNiveauSec - (tempsEcouleAbsolu % dureeNiveauSec);
-            startChronoLoop(true);
+    if (chronoIsRunning) {
+        if (!chronoEndTime) {
+            const anchor = lastEventAt > 0 ? lastEventAt : getEstimatedNowMs();
+            chronoEndTime = anchor + (secondesRestantes * 1000);
         }
+        const advanced = reconcileChronoState({ playSoundOnAdvance: false, logHistory: false, stopAtEnd: false });
+        startChronoLoop(advanced && isMaster);
     } else {
+        if (chronoTimer) {
+            clearInterval(chronoTimer);
+            chronoTimer = null;
+        }
+        chronoEndTime = null;
+        const btn = document.getElementById('btn-chrono');
+        if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
         updateChronoUI();
     }
     renderTablesUI();
@@ -277,7 +385,14 @@ function saveGameStateToSheet() {
     const alertBox = document.getElementById('live-alertes');
     let consigneActuelle = alertBox ? alertBox.innerHTML : "";
 
+    const nowEventAt = Date.now() + (Number(clockOffsetMs) || 0);
+    const newEventId = 'evt_' + nowEventAt + '_' + Math.random().toString(36).substr(2, 6);
+    lastEventAt = nowEventAt;
+    lastEventId = newEventId;
+
     const state = {
+        eventId: newEventId,
+        eventAt: nowEventAt,
         masterClientId: myClientId,
         tablesGenerees: tablesGenerees,
         tablesMeta: tablesMeta,

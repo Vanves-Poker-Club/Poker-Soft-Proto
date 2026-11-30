@@ -48,6 +48,12 @@ let lastLocalInscriptionTime = 0;
 let isDraggingClassement = false;
 let draggedPlayerName = null;
 
+// Horodatage & identifiant du dernier événement d'état connu pour le tournoi actif
+let lastEventId = null;
+let lastEventAt = 0;
+// Décalage estimé : (heureServeur - heureLocale) en ms
+let clockOffsetMs = 0;
+
 let niveauActuel = 1;
 let dureeNiveauSec = 1200;
 let secondesRestantes = 1200;
@@ -56,6 +62,10 @@ let chronoIsRunning = false;
 let chronoTimer = null;
 let globalSyncTimer = null;
 let retryQueueTimer = null;
+
+function getEstimatedNowMs() {
+    return Date.now() + (Number(clockOffsetMs) || 0);
+}
 
 function getActiveTournoi() {
     return (appData.tournois || []).find(t => t.id === activeTournoiId) || null;

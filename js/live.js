@@ -92,6 +92,11 @@ function consignesContiennentUneAlerte(htmlTexte) {
 }
 
 function initLive() {
+    if (chronoIsRunning && chronoEndTime) {
+        const changed = reconcileChronoState({ playSoundOnAdvance: false });
+        if (changed && isMaster) saveGameStateToSheet();
+    }
+
     recalculerStatistiquesLive();
     renderLiveHistoryUI();
 
@@ -409,72 +414,168 @@ Le classement général va être mis à jour.`);
     }
 }
 
-function updateChronoUI() {
-    let m = Math.floor(secondesRestantes / 60);
-    let s = secondesRestantes % 60;
-    document.getElementById('live-chrono').innerText = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-    
+function getStructuresMapForActiveTournoi() {
     const tournoi = getActiveTournoi();
     const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : 'MTT';
-    const structs = (appData.structures && appData.structures[type]) ? appData.structures[type] : {};
-    const currentStruct = structs[niveauActuel] || {label: `Niveau ${niveauActuel}`, sb: 0, bb: 0, ante: 0};
-    
-    document.getElementById('live-niveau').innerText = currentStruct.label;
-    document.getElementById('live-blinds').innerText = currentStruct.isPause ? "PAUSE" : `${currentStruct.sb} / ${currentStruct.bb} (Ante ${currentStruct.ante})`;
+    return (appData.structures && appData.structures[type]) ? appData.structures[type] : {};
+}
 
-    const nextStruct = structs[niveauActuel + 1];
-    if (nextStruct) {
-        document.getElementById('stat-suivant').innerText = nextStruct.label + (nextStruct.isPause ? "" : ` (${nextStruct.sb}/${nextStruct.bb})`);
-    } else {
-        document.getElementById('stat-suivant').innerText = "Dernier niveau";
+/**
+ * Recalcule niveauActuel, chronoEndTime et secondesRestantes à partir de Date.now()
+ * en consommant la durée réelle de chaque niveau franchi.
+ * Retourne true si le niveau a avancé ou si la structure s'est terminée.
+ */
+function reconcileChronoState(options = {}) {
+    const { playSoundOnAdvance = false, logHistory = false, stopAtEnd = false } = options;
+
+    if (!chronoIsRunning || !chronoEndTime) {
+        return false;
+    }
+
+    const now = Date.now();
+    if (chronoEndTime > now) {
+        secondesRestantes = Math.max(0, Math.ceil((chronoEndTime - now) / 1000));
+        dureeNiveauSec = getDureeStructureSec(niveauActuel);
+        return false;
+    }
+
+    const structs = getStructuresMapForActiveTournoi();
+    const niveauInitial = niveauActuel;
+    let advanced = false;
+    let reachedEnd = false;
+
+    while (chronoEndTime <= now) {
+        const nextLevel = niveauActuel + 1;
+        if (structs[nextLevel]) {
+            niveauActuel = nextLevel;
+            dureeNiveauSec = getDureeStructureSec(niveauActuel);
+            chronoEndTime = chronoEndTime + (dureeNiveauSec * 1000);
+            advanced = true;
+
+            if (logHistory) {
+                const st = structs[niveauActuel] || {};
+                const blindsTxt = st.isPause ? 'PAUSE' : `${st.sb}/${st.bb}`;
+                addLiveHistoryEntry(
+                    'level',
+                    `⏱️ Passage automatique : <b>${st.label || 'Niveau ' + niveauActuel}</b> (${blindsTxt})`,
+                    `lvl_auto_${niveauActuel}_${chronoEndTime}`
+                );
+            }
+        } else {
+            secondesRestantes = 0;
+            reachedEnd = true;
+            if (stopAtEnd) {
+                if (chronoTimer) {
+                    clearInterval(chronoTimer);
+                    chronoTimer = null;
+                }
+                chronoIsRunning = false;
+                chronoEndTime = null;
+                const btn = document.getElementById('btn-chrono');
+                if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
+            }
+            break;
+        }
+    }
+
+    if (!reachedEnd) {
+        secondesRestantes = Math.max(0, Math.ceil((chronoEndTime - now) / 1000));
+    }
+
+    if (playSoundOnAdvance && (advanced || niveauActuel !== niveauInitial)) {
+        jouerBipChangementNiveau();
+    }
+
+    if (reachedEnd && stopAtEnd) {
+        alert("🏁 Fin de la structure des niveaux !");
+    }
+
+    return advanced || reachedEnd;
+}
+
+function updateChronoUI() {
+    const safeSec = Math.max(0, Number(secondesRestantes) || 0);
+    let m = Math.floor(safeSec / 60);
+    let s = safeSec % 60;
+    const elChrono = document.getElementById('live-chrono');
+    if (elChrono) {
+        elChrono.innerText = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+    }
+
+    const structs = getStructuresMapForActiveTournoi();
+    const currentStruct = structs[niveauActuel] || {label: `Niveau ${niveauActuel}`, sb: 0, bb: 0, ante: 0};
+
+    const elNiveau = document.getElementById('live-niveau');
+    const elBlinds = document.getElementById('live-blinds');
+    if (elNiveau) elNiveau.innerText = currentStruct.label;
+    if (elBlinds) {
+        elBlinds.innerText = currentStruct.isPause ? "PAUSE" : `${currentStruct.sb} / ${currentStruct.bb} (Ante ${currentStruct.ante})`;
+    }
+
+    const elSuivant = document.getElementById('stat-suivant');
+    if (elSuivant) {
+        const nextStruct = structs[niveauActuel + 1];
+        if (nextStruct) {
+            elSuivant.innerText = nextStruct.label + (nextStruct.isPause ? "" : ` (${nextStruct.sb}/${nextStruct.bb})`);
+        } else {
+            elSuivant.innerText = "Dernier niveau";
+        }
     }
 }
 
 function startChronoLoop(save = true) {
     chronoIsRunning = true;
+    dureeNiveauSec = getDureeStructureSec(niveauActuel);
+    if (!chronoEndTime) {
+        chronoEndTime = Date.now() + (secondesRestantes * 1000);
+    }
+
     const btn = document.getElementById('btn-chrono');
     if (btn) { btn.innerText = "Pause"; btn.className = "btn-amber"; }
 
-    if (!chronoEndTime) chronoEndTime = Date.now() + (secondesRestantes * 1000);
+    const changedImmediately = reconcileChronoState({
+        playSoundOnAdvance: save,
+        logHistory: save && isMaster,
+        stopAtEnd: true
+    });
+
     if (chronoTimer) clearInterval(chronoTimer);
 
-    chronoTimer = setInterval(() => {
-        const diff = Math.ceil((chronoEndTime - Date.now()) / 1000);
-        if (diff > 0) {
-            secondesRestantes = diff;
+    if (chronoIsRunning && chronoEndTime) {
+        chronoTimer = setInterval(() => {
+            if (!chronoIsRunning || !chronoEndTime) return;
+
+            const changed = reconcileChronoState({
+                playSoundOnAdvance: true,
+                logHistory: isMaster,
+                stopAtEnd: true
+            });
+
             updateChronoUI();
-        } else {
-            clearInterval(chronoTimer);
-            chronoIsRunning = false;
-            chronoEndTime = null;
-            
-            const tournoi = getActiveTournoi();
-            const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : 'MTT';
-            const structs = (appData.structures && appData.structures[type]) ? appData.structures[type] : {};
-            if (structs[niveauActuel + 1]) {
-                niveauActuel++;
-                dureeNiveauSec = getDureeStructureSec(niveauActuel);
-                secondesRestantes = dureeNiveauSec;
-                const st = structs[niveauActuel] || {};
-                const blindsTxt = st.isPause ? 'PAUSE' : `${st.sb}/${st.bb}`;
-                addLiveHistoryEntry('level', `⏱️ Passage automatique : <b>${st.label || 'Niveau ' + niveauActuel}</b> (${blindsTxt})`);
-                jouerBipChangementNiveau();
-                startChronoLoop(true);
-            } else {
-                alert("🏁 Fin de la structure des niveaux !");
+
+            if (changed && isMaster) {
+                saveGameStateToSheet();
             }
-        }
-    }, 1000);
+        }, 1000);
+    }
 
     updateChronoUI();
-    if (save && isMaster) saveGameStateToSheet();
+    if ((save || changedImmediately) && isMaster) {
+        saveGameStateToSheet();
+    }
 }
 
 function toggleChrono() {
     if (!checkMastershipBeforeAction()) return;
 
     if (chronoIsRunning) {
-        clearInterval(chronoTimer);
+        if (chronoEndTime) {
+            reconcileChronoState({ playSoundOnAdvance: true, logHistory: true, stopAtEnd: false });
+        }
+        if (chronoTimer) {
+            clearInterval(chronoTimer);
+            chronoTimer = null;
+        }
         chronoIsRunning = false;
         chronoEndTime = null;
         const btn = document.getElementById('btn-chrono');
@@ -483,6 +584,7 @@ function toggleChrono() {
         updateChronoUI();
         saveGameStateToSheet();
     } else {
+        dureeNiveauSec = getDureeStructureSec(niveauActuel);
         chronoEndTime = Date.now() + (secondesRestantes * 1000);
         addLiveHistoryEntry('level', `▶️ Chrono démarré (Niveau ${niveauActuel})`);
         startChronoLoop(true);
@@ -501,7 +603,10 @@ function resetChrono() {
         return;
     }
 
-    clearInterval(chronoTimer);
+    if (chronoTimer) {
+        clearInterval(chronoTimer);
+        chronoTimer = null;
+    }
     chronoIsRunning = false;
     chronoEndTime = null;
     niveauActuel = 1;
@@ -565,9 +670,7 @@ function promptPrevLevel() {
 
 function changeLevelBy(delta, resetTime) {
     const newNiveau = niveauActuel + delta;
-    const tournoi = getActiveTournoi();
-    const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : 'MTT';
-    const structs = (appData.structures && appData.structures[type]) ? appData.structures[type] : {};
+    const structs = getStructuresMapForActiveTournoi();
     if (newNiveau >= 1 && structs[newNiveau]) {
         niveauActuel = newNiveau;
         dureeNiveauSec = getDureeStructureSec(niveauActuel);
