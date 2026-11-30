@@ -1,3 +1,15 @@
+function updateDetailClassementLinks() {
+    const linkMtt = document.getElementById('link-detail-mtt');
+    const linkSng = document.getElementById('link-detail-sng');
+
+    if (linkMtt) {
+        linkMtt.href = getSheetTabUrl(gidClassementMTT);
+    }
+    if (linkSng) {
+        linkSng.href = getSheetTabUrl(gidClassementSNG);
+    }
+}
+
 window.onload = function() {
     loadPendingQueue();
     startRetryQueueLoop();
@@ -27,6 +39,10 @@ window.onload = function() {
         })
         .then(config => {
             scriptUrl = config.scriptUrl;
+            sheetUrl = config.sheetUrl || "";
+            gidClassementMTT = config.gidClassementMTT || "";
+            gidClassementSNG = config.gidClassementSNG || "";
+            updateDetailClassementLinks();
             if (!scriptUrl) throw new Error("Propriété scriptUrl manquante dans config.json.");
             flushPendingQueue();
             loadDataFromSheet();
