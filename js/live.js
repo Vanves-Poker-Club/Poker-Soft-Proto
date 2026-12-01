@@ -587,7 +587,11 @@ function updateChronoUI() {
     const elBlinds = document.getElementById('live-blinds');
     if (elNiveau) elNiveau.innerText = currentStruct.label;
     if (elBlinds) {
-        elBlinds.innerText = currentStruct.isPause ? "PAUSE" : `${currentStruct.sb} / ${currentStruct.bb} (Ante ${currentStruct.ante})`;
+        if (currentStruct.isPause) {
+            elBlinds.innerText = "PAUSE";
+        } else {
+            elBlinds.innerHTML = `${currentStruct.sb} / ${currentStruct.bb} <span class="live-ante-line">(Ante ${currentStruct.ante})</span>`;
+        }
     }
 
     const elSuivant = document.getElementById('stat-suivant');
