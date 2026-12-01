@@ -5,6 +5,80 @@ function formatHeureAction(dateObj = new Date()) {
     return `${h}:${m}:${s}`;
 }
 
+function formatTableSpan(tId, extraText = '') {
+    const name = getTableDisplayName(tId);
+    const color = getTableColor(tId);
+    return `<span style="color:${color}; font-weight:800;">${name}${extraText}</span>`;
+}
+
+function closeActionDropdowns() {
+    const wrapElim = document.getElementById('dropdown-elim-wrapper');
+    const wrapReint = document.getElementById('dropdown-reint-wrapper');
+    if (wrapElim) wrapElim.classList.add('hidden');
+    if (wrapReint) wrapReint.classList.add('hidden');
+}
+
+function toggleActionDropdown(mode) {
+    if (!checkMastershipBeforeAction()) return;
+
+    const wrapElim = document.getElementById('dropdown-elim-wrapper');
+    const wrapReint = document.getElementById('dropdown-reint-wrapper');
+    if (!wrapElim || !wrapReint) return;
+
+    if (mode === 'elim') {
+        const isCurrentlyHidden = wrapElim.classList.contains('hidden');
+        closeActionDropdowns();
+        if (isCurrentlyHidden) {
+            const sel = document.getElementById('select-eliminer');
+            if (sel) sel.selectedIndex = 0;
+            wrapElim.classList.remove('hidden');
+            if (sel) sel.focus();
+        }
+    } else if (mode === 'reint') {
+        const isCurrentlyHidden = wrapReint.classList.contains('hidden');
+        closeActionDropdowns();
+        if (isCurrentlyHidden) {
+            const sel = document.getElementById('select-reintegrer');
+            if (sel) sel.selectedIndex = 0;
+            wrapReint.classList.remove('hidden');
+            if (sel) sel.focus();
+        }
+    }
+}
+
+function onSelectEliminerChange() {
+    const sel = document.getElementById('select-eliminer');
+    if (!sel || !sel.value) return;
+    closeActionDropdowns();
+    eliminerJoueur();
+}
+
+function onSelectReintegrerChange() {
+    const sel = document.getElementById('select-reintegrer');
+    if (!sel || !sel.value) return;
+    closeActionDropdowns();
+    reintegrerJoueur();
+}
+
+document.addEventListener('keydown', function(e) {
+    if (!isMaster) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (document.querySelector('.modal-overlay')) return;
+
+    const tabLive = document.getElementById('tab-live');
+    if (!tabLive || tabLive.classList.contains('hidden')) return;
+
+    if (e.key === 'x' || e.key === 'X') {
+        e.preventDefault();
+        toggleActionDropdown('elim');
+    } else if (e.key === 'Escape') {
+        closeActionDropdowns();
+    }
+});
+
 function addLiveHistoryEntry(type, htmlMessage, dedupKey = null) {
     if (!Array.isArray(liveActionHistory)) liveActionHistory = [];
 
@@ -88,13 +162,14 @@ function jouerBipChangementNiveau() {
 }
 
 function consignesContiennentUneAlerte(htmlTexte) {
-    return htmlTexte.includes("CASSAGE") || htmlTexte.includes("RÉÉQUILIBRAGE") || htmlTexte.includes("TABLE FINALE") || htmlTexte.includes("⚠️") || htmlTexte.includes("🚨") || htmlTexte.includes("🏆");
+    return htmlTexte.includes("CASSAGE") || htmlTexte.includes("casse") || htmlTexte.includes("RÉÉQUILIBRAGE") || htmlTexte.includes("TABLE FINALE") || htmlTexte.includes("⚠️") || htmlTexte.includes("🚨") || htmlTexte.includes("🏆");
 }
 
 function initLive() {
     if (typeof lockLiveInterfaceForSpectator === 'function') {
         lockLiveInterfaceForSpectator(!isMaster);
     }
+    closeActionDropdowns();
 
     if (chronoIsRunning && chronoEndTime) {
         const changed = reconcileChronoState({ playSoundOnAdvance: false });
@@ -122,7 +197,7 @@ function initLive() {
 
     const selElim = document.getElementById('select-eliminer');
     if (selElim) {
-        selElim.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur --</option>';
+        selElim.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur à éliminer --</option>';
         tousJoueursActifs.sort((a,b) => a.localeCompare(b)).forEach(j => {
             selElim.innerHTML += `<option value="${j}">${j}</option>`;
         });
@@ -130,7 +205,7 @@ function initLive() {
 
     const selReint = document.getElementById('select-reintegrer');
     if (selReint) {
-        selReint.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur --</option>';
+        selReint.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur à réintégrer --</option>';
         if (joueursEliminesHistorique.length > 0) {
             [...joueursEliminesHistorique].reverse().forEach(item => {
                 const tLabel = item.origTableId ? ` · ${getTableDisplayName(item.origTableId)}` : '';
@@ -151,7 +226,7 @@ function marquerAlerteCompris() {
     const alertBox = document.getElementById('live-alertes');
     const eqSpan = document.getElementById('stat-equilibre');
     alertBox.innerHTML = "Tournoi en cours. Consigne acquittée.";
-    alertBox.className = "alert";
+    alertBox.className = "alert live-consignes-box";
     eqSpan.innerText = "OK";
     eqSpan.style.color = "#34d399";
     addLiveHistoryEntry('info', 'Consigne de mouvement acquittée par le Master.');
@@ -170,7 +245,7 @@ function verifierEtReequilibrer() {
         eqSpan.innerText = "FIXE (SNG)";
         eqSpan.style.color = "#34d399";
         alertBox.innerHTML = "Tournoi SNG en cours. Tables fixes, pas de rééquilibrage.";
-        alertBox.className = "alert";
+        alertBox.className = "alert live-consignes-box";
 
         let changedSNG = false;
         for (const [tId, seats] of Object.entries(tablesGenerees)) {
@@ -192,7 +267,7 @@ function verifierEtReequilibrer() {
 
                     addLiveHistoryEntry(
                         'info',
-                        `🏆 Vainqueur ${getTableDisplayName(validTableNum)} : <b>${dernierTable}</b> (#1)`,
+                        `🏆 Vainqueur ${formatTableSpan(validTableNum)} : <b>${dernierTable}</b> (#1)`,
                         `sng_win_${validTableNum}_${dernierTable}`
                     );
 
@@ -271,7 +346,7 @@ function verifierEtReequilibrer() {
             const alertBox = document.getElementById('live-alertes');
             if (alertBox) {
                 alertBox.innerHTML = `🏆 <b>TOURNOI TERMINÉ !</b><br>Vainqueur : <b>${dernierJoueur}</b>`;
-                alertBox.className = "alert alert-action";
+                alertBox.className = "alert alert-action live-consignes-box";
             }
 
             addLiveHistoryEntry('info', `🏆 <b>Tournoi terminé !</b> Vainqueur : <b>${dernierJoueur}</b> (#1)`, `mtt_win_${dernierJoueur}`);
@@ -334,33 +409,36 @@ Le classement général va être mis à jour.`);
         });
 
         siegesLibres.sort(() => Math.random() - 0.5);
-        const closedTableName = getTableDisplayName(tableAFermerId);
-        let consignes = isFinalTableBreak 
-            ? `🏆 <b>CONSTITUTION DE LA TABLE FINALE (${totalJoueursActifs} JOUEURS)</b><br>Fermeture ${closedTableName} — Joueurs replacés :<br>`
-            : `🚨 <b>CASSAGE DE TABLE EFFECTUÉ (FERMETURE ${closedTableName})</b><br>Joueurs replacés :<br>`;
+        const closedTableColored = formatTableSpan(tableAFermerId);
+
+        let consignes = isFinalTableBreak
+            ? `🏆 <b>TABLE FINALE (${totalJoueursActifs} joueurs) — La ${closedTableColored} casse :</b><br>`
+            : `🚨 <b>La ${closedTableColored} casse :</b><br>`;
 
         let movesSummary = [];
         joueursAFermer.forEach((j, idx) => {
             if (siegesLibres[idx]) {
                 const destination = siegesLibres[idx];
-                const destName = getTableDisplayName(destination.tableId);
-                consignes += `• <b>${j}</b> ➔ ${destName}, Siège ${destination.seat}<br>`;
-                movesSummary.push(`<b>${j}</b> ➔ ${destName} (S.${destination.seat})`);
+                const destColored = formatTableSpan(destination.tableId, ` · Siège ${destination.seat}`);
+                consignes += `• <b>${j}</b> ➔ ${destColored}<br>`;
+                movesSummary.push(`<b>${j}</b> ➔ ${destColored}`);
                 
                 tablesGenerees[tableAFermerId].find(s => s.player === j).player = null;
                 tablesGenerees[destination.tableId].find(s => s.seat === destination.seat).player = j;
             }
         });
 
-        consignes += `<br><button onclick="marquerAlerteCompris()" style="background:#d97706; color:white; padding:0.25rem 0.5rem; border-radius:0.25rem; font-size:0.75rem; width:auto;">Compris</button>`;
+        if (isMaster) {
+            consignes += `<div style="margin-top:0.75rem;"><button onclick="marquerAlerteCompris()" style="background:#d97706; color:white; padding:0.35rem 0.75rem; border-radius:0.25rem; font-size:0.875rem; width:auto; margin:0;">Compris</button></div>`;
+        }
 
         alerteIgnoree = false;
         alertBox.innerHTML = consignes;
-        alertBox.className = "alert alert-action";
+        alertBox.className = "alert alert-action live-consignes-box";
 
         const histHeader = isFinalTableBreak
-            ? `🏆 <b>Table Finale</b> (fermeture ${closedTableName}) : `
-            : `🚨 <b>Cassage ${closedTableName}</b> : `;
+            ? `🏆 <b>Table Finale</b> (la ${closedTableColored} casse) : `
+            : `🚨 <b>La ${closedTableColored} casse</b> : `;
         addLiveHistoryEntry('move', histHeader + movesSummary.join(', '));
 
         renderTablesUI();
@@ -384,21 +462,22 @@ Le classement général va être mis à jour.`);
         const joueursGrandeTable = tablesGenerees[tablePlusGrandeId].filter(s => s.player !== null).map(s => s.player);
         const joueurADeplacer = joueursGrandeTable[Math.floor(Math.random() * joueursGrandeTable.length)];
         const siegeLibre = tablesGenerees[tablePlusPetiteId].find(s => s.player === null);
-        const srcName = getTableDisplayName(tablePlusGrandeId);
-        const dstName = getTableDisplayName(tablePlusPetiteId);
+        const dstColored = formatTableSpan(tablePlusPetiteId, ` · Siège ${siegeLibre.seat}`);
 
-        let consignes = `⚠️ <b>RÉÉQUILIBRAGE EFFECTUÉ (Écart ≥ 2)</b><br>`;
-        consignes += `<b>${joueurADeplacer}</b> a été déplacé de ${srcName} vers ${dstName} (Siège ${siegeLibre.seat}).<br><br>`;
-        consignes += `<button onclick="marquerAlerteCompris()" style="background:#d97706; color:white; padding:0.25rem 0.5rem; border-radius:0.25rem; font-size:0.75rem; width:auto;">Compris</button>`;
+        let consignes = `⚠️ <b>Rééquilibrage :</b><br>`;
+        consignes += `• <b>${joueurADeplacer}</b> ➔ ${dstColored}`;
+        if (isMaster) {
+            consignes += `<div style="margin-top:0.75rem;"><button onclick="marquerAlerteCompris()" style="background:#d97706; color:white; padding:0.35rem 0.75rem; border-radius:0.25rem; font-size:0.875rem; width:auto; margin:0;">Compris</button></div>`;
+        }
 
         tablesGenerees[tablePlusGrandeId].find(s => s.player === joueurADeplacer).player = null;
         siegeLibre.player = joueurADeplacer;
 
         alerteIgnoree = false;
         alertBox.innerHTML = consignes;
-        alertBox.className = "alert alert-action";
+        alertBox.className = "alert alert-action live-consignes-box";
 
-        addLiveHistoryEntry('move', `⚠️ <b>Rééquilibrage</b> : <b>${joueurADeplacer}</b> (${srcName} ➔ ${dstName}, Siège ${siegeLibre.seat})`);
+        addLiveHistoryEntry('move', `⚠️ <b>Rééquilibrage</b> : <b>${joueurADeplacer}</b> ➔ ${dstColored}`);
 
         renderTablesUI();
         if (isMaster) saveGameStateToSheet();
@@ -409,12 +488,12 @@ Le classement général va être mis à jour.`);
         eqSpan.innerText = "OK";
         eqSpan.style.color = "#34d399";
         alertBox.innerHTML = "Tournoi en cours. Toutes les tables sont équilibrées.";
-        alertBox.className = "alert";
+        alertBox.className = "alert live-consignes-box";
     } else {
         eqSpan.innerText = "PARFAIT";
         eqSpan.style.color = "#34d399";
         alertBox.innerHTML = "Tournoi en cours. Toutes les tables sont parfaitement équilibrées.";
-        alertBox.className = "alert";
+        alertBox.className = "alert live-consignes-box";
     }
 }
 
@@ -508,7 +587,11 @@ function updateChronoUI() {
     const elBlinds = document.getElementById('live-blinds');
     if (elNiveau) elNiveau.innerText = currentStruct.label;
     if (elBlinds) {
-        elBlinds.innerText = currentStruct.isPause ? "PAUSE" : `${currentStruct.sb} / ${currentStruct.bb} (Ante ${currentStruct.ante})`;
+        if (currentStruct.isPause) {
+            elBlinds.innerText = "PAUSE";
+        } else {
+            elBlinds.innerHTML = `${currentStruct.sb} / ${currentStruct.bb} <span class="live-ante-line">(Ante ${currentStruct.ante})</span>`;
+        }
     }
 
     const elSuivant = document.getElementById('stat-suivant');
@@ -601,6 +684,8 @@ function resetChrono() {
     if (!confirm("⚠️ RESET COMPLET DU TOURNOI :\n\n- Le chrono repassera au début.\n- Tous les joueurs éliminés seront réintégrés.\n- Leurs classements enregistrés sur Google Sheet seront effacés.\n- Les plans de table pourront être refaits.\n\nConfirmez-vous cette réinitialisation ?")) {
         return;
     }
+
+    closeActionDropdowns();
 
     if (chronoTimer) {
         clearInterval(chronoTimer);
@@ -755,7 +840,7 @@ function eliminerJoueur() {
         if (seatObj) seatObj.player = null;
     }
 
-    const tableSuffix = origTableId ? ` (${getTableDisplayName(origTableId)})` : '';
+    const tableSuffix = origTableId ? ` (${formatTableSpan(origTableId)})` : '';
     addLiveHistoryEntry('elim', `❌ Élimination : <b>${joueur}</b> · Place <b>#${classementAttribue}</b>${tableSuffix}`);
 
     if (isSNG && dernierJoueurTableSNG) {
@@ -769,7 +854,7 @@ function eliminerJoueur() {
             });
             addLiveHistoryEntry(
                 'info',
-                `🏆 Vainqueur ${getTableDisplayName(origTableId)} : <b>${dernierJoueurTableSNG}</b> (#1)`,
+                `🏆 Vainqueur ${formatTableSpan(origTableId)} : <b>${dernierJoueurTableSNG}</b> (#1)`,
                 `sng_win_${origTableId}_${dernierJoueurTableSNG}`
             );
         }
@@ -841,7 +926,7 @@ function reintegrerJoueur() {
             if (targetSeat && targetSeat.player === null) {
                 targetSeat.player = joueur;
                 remplace = true;
-                placedLabel = ` ➔ ${getTableDisplayName(elemReintegre.origTableId)}, Siège ${elemReintegre.origSeat}`;
+                placedLabel = ` ➔ ${formatTableSpan(elemReintegre.origTableId, ` · Siège ${elemReintegre.origSeat}`)}`;
             }
         }
         if (!remplace) {
@@ -850,7 +935,7 @@ function reintegrerJoueur() {
                 if (sLibre) {
                     sLibre.player = joueur;
                     remplace = true;
-                    placedLabel = ` ➔ ${getTableDisplayName(tId)}, Siège ${sLibre.seat}`;
+                    placedLabel = ` ➔ ${formatTableSpan(tId, ` · Siège ${sLibre.seat}`)}`;
                     break;
                 }
             }

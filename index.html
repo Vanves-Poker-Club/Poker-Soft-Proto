@@ -92,58 +92,64 @@
 
         <section id="tab-live" class="hidden">
             <div class="card text-center" style="margin-bottom:1.5rem; padding: 1.25rem;">
-                <span id="live-niveau" style="font-size:1rem; text-transform:uppercase; color:#94a3b8; font-weight:bold; display:block;">Niveau 1</span>
-                <div id="live-blinds" style="font-size:2rem; font-weight:bold; color:#f8fafc; margin:0.25rem 0;">50 / 100 (Ante 50)</div>
-                <div id="live-chrono" class="font-mono" style="font-size:3rem; font-weight:900; color:#34d399; margin:0.25rem 0;">20:00</div>
-                <div id="master-chrono-controls" style="display:flex; gap:0.5rem; justify-content:center; margin-top:0.75rem; flex-wrap:wrap; max-width:400px; margin-left:auto; margin-right:auto;">
-                    <button onclick="promptPrevLevel()" id="btn-prev-level" style="flex:1; padding:0.5rem; margin:0; font-size:0.875rem; background-color:#334155; color:white;">Niveau -</button>
-                    <button onclick="resetChrono()" id="btn-reset" style="flex:1; padding:0.5rem; margin:0; font-size:0.875rem; background-color:#e11d48; color:white;">Reset</button>
-                    <button onclick="toggleChrono()" id="btn-chrono" class="btn-green" style="flex:1.5; padding:0.5rem; margin:0; font-size:0.875rem;">Start</button>
-                    <button onclick="promptNextLevel()" id="btn-next-level" style="flex:1; padding:0.5rem; margin:0; font-size:0.875rem; background-color:#334155; color:white;">Niveau +</button>
+                <span id="live-niveau" style="font-size:1.1rem; text-transform:uppercase; color:#94a3b8; font-weight:bold; display:block;">Niveau 1</span>
+                <div id="live-blinds" class="live-blinds-display">50 / 100 <span class="live-ante-line">(Ante 50)</span></div>
+                <div id="live-chrono" class="font-mono live-chrono-display">20:00</div>
+
+                <div id="master-chrono-controls" class="live-controls-bar">
+                    <div class="live-chrono-group">
+                        <button onclick="promptPrevLevel()" id="btn-prev-level" style="padding:0.5rem 0.75rem; margin:0; font-size:0.875rem; background-color:#334155; color:white; width:auto;">Niveau -</button>
+                        <button onclick="resetChrono()" id="btn-reset" style="padding:0.5rem 0.75rem; margin:0; font-size:0.875rem; background-color:#e11d48; color:white; width:auto;">Reset</button>
+                        <button onclick="toggleChrono()" id="btn-chrono" class="btn-green" style="padding:0.5rem 1.15rem; margin:0; font-size:0.875rem; width:auto;">Start</button>
+                        <button onclick="promptNextLevel()" id="btn-next-level" style="padding:0.5rem 0.75rem; margin:0; font-size:0.875rem; background-color:#334155; color:white; width:auto;">Niveau +</button>
+                    </div>
+
+                    <div id="master-elim-reint-controls" class="live-elim-group">
+                        <button onclick="toggleActionDropdown('elim')" id="btn-open-elim" class="btn-rose" style="padding:0.5rem 0.9rem; margin:0; font-size:0.875rem; width:auto;" title="Raccourci clavier : X">Éliminer (X)</button>
+                        <button onclick="toggleActionDropdown('reint')" id="btn-open-reint" class="btn-blue" style="padding:0.5rem 0.9rem; margin:0; font-size:0.875rem; width:auto;">Réintégrer</button>
+                    </div>
+                </div>
+
+                <div id="dropdown-elim-wrapper" class="live-action-popover hidden">
+                    <select id="select-eliminer" onchange="onSelectEliminerChange()" style="margin-bottom:0; flex:1;">
+                        <option value="" disabled selected>-- Sélectionnez un joueur à éliminer --</option>
+                    </select>
+                    <button onclick="closeActionDropdowns()" style="width:auto; margin:0; padding:0.5rem 0.75rem; background:#475569; color:white; font-size:0.875rem;" title="Fermer">✕</button>
+                </div>
+
+                <div id="dropdown-reint-wrapper" class="live-action-popover hidden">
+                    <select id="select-reintegrer" onchange="onSelectReintegrerChange()" style="margin-bottom:0; flex:1;">
+                        <option value="" disabled selected>-- Sélectionnez un joueur à réintégrer --</option>
+                    </select>
+                    <button onclick="closeActionDropdowns()" style="width:auto; margin:0; padding:0.5rem 0.75rem; background:#475569; color:white; font-size:0.875rem;" title="Fermer">✕</button>
                 </div>
             </div>
 
             <div class="grid-2 grid-2-live" style="margin-bottom:1.5rem;">
                 <div class="card" style="margin-bottom:0;">
-                    <h3 style="margin-top:0; color:#fde68a; font-size:1rem;">Gestion du Live & Éliminations</h3>
-                    <div class="grid-2">
-                        <div id="master-elim-reint-box">
-                            <label>Éliminer un joueur :</label>
-                            <select id="select-eliminer">
-                                <option value="" disabled selected>-- Sélectionnez un joueur --</option>
-                            </select>
-                            <button onclick="eliminerJoueur()" id="btn-eliminer" class="btn-rose">Marquer comme Éliminé</button>
+                    <h3 style="margin-top:0; color:#fde68a; font-size:1rem;">Consignes & Historique du Tournoi</h3>
 
-                            <div style="margin-top:1.5rem; border-top:1px solid #334155; padding-top:1rem;">
-                                <label style="color:#60a5fa;">Réintégrer un joueur éliminé par erreur :</label>
-                                <select id="select-reintegrer">
-                                    <option value="" disabled selected>-- Sélectionnez un joueur --</option>
-                                </select>
-                                <button onclick="reintegrerJoueur()" id="btn-reintegrer" class="btn-blue">Réintégrer le joueur</button>
-                            </div>
+                    <div style="margin-bottom:1.25rem;">
+                        <label>Consignes / Mouvements requis :</label>
+                        <div id="live-alertes" class="alert live-consignes-box">
+                            Tournoi en cours. Toutes les tables sont équilibrées.
                         </div>
-                        <div>
-                            <label>Consignes / Mouvements requis :</label>
-                            <div id="live-alertes" class="alert">
-                                Tournoi en cours. Toutes les tables sont équilibrées.
-                            </div>
+                    </div>
 
-                            <div style="margin-top:1rem;">
-                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
-                                    <label style="margin:0;">Historique récent :</label>
-                                    <span id="live-history-count" style="font-size:0.75rem; color:#64748b;"></span>
-                                </div>
-                                <div id="live-history-log" class="history-log">
-                                    <div class="history-empty">Aucune action enregistrée pour le moment.</div>
-                                </div>
-                            </div>
+                    <div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
+                            <label style="margin:0;">Historique récent :</label>
+                            <span id="live-history-count" style="font-size:0.75rem; color:#64748b;"></span>
+                        </div>
+                        <div id="live-history-log" class="history-log">
+                            <div class="history-empty">Aucune action enregistrée pour le moment.</div>
                         </div>
                     </div>
                 </div>
 
                 <div class="card text-center" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:center;">
-                    <span style="font-size:0.75rem; text-transform:uppercase; color:#94a3b8;">Statistiques (Suivant : <span id="stat-suivant" style="color:#fbbf24;">Niveau 2</span>)</span>
-                    <div style="font-size:0.95rem; margin-top:1rem; line-height:1.8;">
+                    <div class="live-stats-list">
+                        <div>Suivant : <span id="stat-suivant" style="font-weight:bold; color:#fbbf24;">Niveau 2</span></div>
                         <div>Restants : <span id="stat-restants" style="font-weight:bold;">0</span> / <span id="stat-total">0</span></div>
                         <div>Tapis Moyen : <span id="stat-tapis-moyen" style="font-weight:bold; color:#60a5fa;">0</span></div>
                         <div>État Tables : <span id="stat-equilibre" style="font-weight:bold; color:#34d399;">OK</span></div>

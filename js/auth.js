@@ -24,15 +24,19 @@ function lockLiveInterfaceForSpectator(lock) {
         if (el) el.style.display = showMaster ? '' : 'none';
     });
 
-    const elimReintBox = document.getElementById('master-elim-reint-box');
-    if (elimReintBox) {
-        elimReintBox.style.display = showMaster ? '' : 'none';
+    const elimReintControls = document.getElementById('master-elim-reint-controls');
+    if (elimReintControls) {
+        elimReintControls.style.display = showMaster ? 'flex' : 'none';
     }
 
-    ['select-eliminer', 'btn-eliminer', 'select-reintegrer', 'btn-reintegrer'].forEach(id => {
+    ['btn-open-elim', 'btn-open-reint'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = showMaster ? '' : 'none';
     });
+
+    if (lock && typeof closeActionDropdowns === 'function') {
+        closeActionDropdowns();
+    }
 }
 
 function mettreAJourBoutonMasterUI() {

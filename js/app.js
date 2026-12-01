@@ -190,9 +190,13 @@ function syncRemoteLiveState(state) {
 
     const alertBox = document.getElementById('live-alertes');
     if (alertBox && state.derniereAlerte) {
-        let consigneNettoyee = state.derniereAlerte.replace(/<button[^>]*>Compris<\/button>/gi, '');
+        let consigneNettoyee = state.derniereAlerte
+            .replace(/<div[^>]*>\s*<button[^>]*>Compris<\/button>\s*<\/div>/gi, '')
+            .replace(/<button[^>]*>Compris<\/button>/gi, '');
         alertBox.innerHTML = consigneNettoyee;
-        alertBox.className = consignesContiennentUneAlerte(state.derniereAlerte) ? "alert alert-action" : "alert";
+        alertBox.className = consignesContiennentUneAlerte(state.derniereAlerte)
+            ? "alert alert-action live-consignes-box"
+            : "alert live-consignes-box";
     }
 
     if (incomingRunning) {
