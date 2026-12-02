@@ -7,7 +7,7 @@ function renderClassementUI() {
 
     if (isSNG) {
         if (!tablesGenerees && joueursEliminesHistorique.length === 0) {
-            container.innerHTML = `<p style="color:#94a3b8; font-style:italic;">Aucune table générée pour ce SNG.</p>`;
+            container.innerHTML = `<p class="muted-text" style="font-style:italic;">Aucune table générée pour ce SNG.</p>`;
             return;
         }
 
@@ -19,7 +19,7 @@ function renderClassementUI() {
             if (item.origTableId) tablesIds.add(String(item.origTableId));
         });
 
-        let html = `<p style="font-size:0.75rem; color:#94a3b8; margin-bottom:1rem;">Classement par table. Glissez-déposez un joueur uniquement au sein de <b>sa propre table</b> pour ajuster son rang.</p>`;
+        let html = `<p class="muted-text" style="font-size:0.75rem; margin-bottom:1rem;">Classement par table. Glissez-déposez un joueur uniquement au sein de <b>sa propre table</b> pour ajuster son rang.</p>`;
 
         Array.from(tablesIds).sort((a,b) => Number(a) - Number(b)).forEach(tNum => {
             let eliminesTable = joueursEliminesHistorique.filter(item => String(item.origTableId) === String(tNum));
@@ -27,10 +27,10 @@ function renderClassementUI() {
             const tColor = getTableColor(tNum);
 
             html += `<div class="card" style="margin-bottom:1rem; border-left: 4px solid ${tColor};">
-                <h3 style="margin-top:0; color:#fbbf24; font-size:1.05rem;">${getTableDisplayName(tNum)} - Classement</h3>`;
+                <h3 class="gold-heading" style="margin-top:0; font-size:1.05rem;">${getTableDisplayName(tNum)} - Classement</h3>`;
             
             if (eliminesTable.length === 0) {
-                html += `<p style="color:#94a3b8; font-style:italic; font-size:0.875rem;">Aucun joueur classé sur cette table pour le moment.</p>`;
+                html += `<p class="muted-text" style="font-style:italic; font-size:0.875rem;">Aucun joueur classé sur cette table pour le moment.</p>`;
             } else {
                 html += `<div style="margin-top:0.5rem;">`;
                 eliminesTable.forEach(item => {
@@ -41,9 +41,9 @@ function renderClassementUI() {
                     const rankBadge = item.classement === 1 ? `🏆 #1` : `#${item.classement}`;
                     html += `
                         <div class="classement-item ${isMaster ? '' : 'no-drag'}" ${draggableAttr}>
-                            <span style="font-weight:bold; color:#fbbf24; width:55px;">${rankBadge}</span>
+                            <span class="gold-heading" style="font-weight:bold; width:55px;">${rankBadge}</span>
                             <span style="flex-grow:1; font-weight:500;">${item.joueur}</span>
-                            <span style="font-size:0.75rem; color:#94a3b8;">${isMaster ? 'Glisser (même table)' : ''}</span>
+                            <span class="muted-text" style="font-size:0.75rem;">${isMaster ? 'Glisser (même table)' : ''}</span>
                         </div>
                     `;
                 });
@@ -64,11 +64,11 @@ function renderClassementUI() {
     let eliminesTries = Array.from(uniquesMap.values()).sort((a, b) => a.classement - b.classement);
 
     if (eliminesTries.length === 0) {
-        container.innerHTML = `<p style="color:#94a3b8; font-style:italic;">Aucun joueur éliminé pour le moment.</p>`;
+        container.innerHTML = `<p class="muted-text" style="font-style:italic;">Aucun joueur éliminé pour le moment.</p>`;
         return;
     }
 
-    let mttHtml = `<p style="font-size:0.75rem; color:#94a3b8; margin-bottom:1rem;">Classés du mieux placé au moins bien placé. Glissez-déposez pour réajuster l'ordre si besoin.</p>`;
+    let mttHtml = `<p class="muted-text" style="font-size:0.75rem; margin-bottom:1rem;">Classés du mieux placé au moins bien placé. Glissez-déposez pour réajuster l'ordre si besoin.</p>`;
     eliminesTries.forEach((item) => {
         const safePlayer = item.joueur.replace(/'/g, "\\'");
         const draggableAttr = isMaster
@@ -77,9 +77,9 @@ function renderClassementUI() {
         const rankBadge = item.classement === 1 ? `🏆 #1` : `#${item.classement}`;
         mttHtml += `
             <div class="classement-item ${isMaster ? '' : 'no-drag'}" ${draggableAttr}>
-                <span style="font-weight:bold; color:#fbbf24; width:55px;">${rankBadge}</span>
+                <span class="gold-heading" style="font-weight:bold; width:55px;">${rankBadge}</span>
                 <span style="flex-grow:1; font-weight:500;">${item.joueur}</span>
-                <span style="font-size:0.75rem; color:#94a3b8;">${isMaster ? 'Glisser pour réordonner' : ''}</span>
+                <span class="muted-text" style="font-size:0.75rem;">${isMaster ? 'Glisser pour réordonner' : ''}</span>
             </div>
         `;
     });
@@ -126,7 +126,6 @@ function onDropClassement(event, targetPlayerName) {
     if (!srcItem || !dstItem) return;
 
     if (isSNG) {
-        // Interdiction formelle de drag & drop vers une autre table en SNG
         if (String(srcItem.origTableId) !== String(dstItem.origTableId)) {
             alert("❌ En mode SNG, le glisser-déposer n'est autorisé qu'à l'intérieur de la même table.");
             return;
@@ -169,7 +168,6 @@ function onDropClassement(event, targetPlayerName) {
         return;
     }
 
-    // Mode MTT
     let eliminesTries = allItems.sort((a, b) => a.classement - b.classement);
     const fromIndex = eliminesTries.findIndex(i => i.joueur === srcItem.joueur);
     const toIndex = eliminesTries.findIndex(i => i.joueur === dstItem.joueur);
@@ -215,7 +213,7 @@ function renderClassementGeneralMTTUI() {
     const data = appData.classementGeneralMTT || [];
 
     if (data.length === 0) {
-        container.innerHTML = `<p style="color:#94a3b8; font-style:italic;">Aucune donnée de classement général MTT disponible.</p>`;
+        container.innerHTML = `<p class="muted-text" style="font-style:italic;">Aucune donnée de classement général MTT disponible.</p>`;
         return;
     }
 
@@ -238,10 +236,10 @@ function renderClassementGeneralMTTUI() {
     data.forEach((row) => {
         html += `
             <tr>
-                <td style="font-weight:bold; color:#fbbf24;">#${row.classement}</td>
+                <td class="gold-heading" style="font-weight:bold;">#${row.classement}</td>
                 <td style="font-weight:500;">${row.joueur}</td>
-                <td style="text-align:center; font-weight:bold; color:#34d399;">${row.points}</td>
-                <td style="text-align:center; font-weight:bold; color:#60a5fa;">${row.pointsTous}</td>
+                <td class="stat-accent-green" style="text-align:center;">${row.points}</td>
+                <td class="stat-accent-blue" style="text-align:center;">${row.pointsTous}</td>
                 <td style="text-align:center;">${row.win}</td>
                 <td style="text-align:center;">${row.itm}</td>
                 <td style="text-align:center;">${row.participations}</td>
@@ -258,7 +256,7 @@ function renderClassementGeneralSNGUI() {
     const data = appData.classementGeneralSNG || [];
 
     if (data.length === 0) {
-        container.innerHTML = `<p style="color:#94a3b8; font-style:italic;">Aucune donnée de classement général SNG disponible.</p>`;
+        container.innerHTML = `<p class="muted-text" style="font-style:italic;">Aucune donnée de classement général SNG disponible.</p>`;
         return;
     }
 
@@ -281,10 +279,10 @@ function renderClassementGeneralSNGUI() {
     data.forEach((row) => {
         html += `
             <tr>
-                <td style="font-weight:bold; color:#fbbf24;">#${row.classement}</td>
+                <td class="gold-heading" style="font-weight:bold;">#${row.classement}</td>
                 <td style="font-weight:500;">${row.joueur}</td>
-                <td style="text-align:center; font-weight:bold; color:#34d399;">${row.points}</td>
-                <td style="text-align:center; font-weight:bold; color:#60a5fa;">${row.pointsTous}</td>
+                <td class="stat-accent-green" style="text-align:center;">${row.points}</td>
+                <td class="stat-accent-blue" style="text-align:center;">${row.pointsTous}</td>
                 <td style="text-align:center;">${row.win}</td>
                 <td style="text-align:center;">${row.itm}</td>
                 <td style="text-align:center;">${row.participations}</td>

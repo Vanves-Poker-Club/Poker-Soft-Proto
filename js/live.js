@@ -228,7 +228,7 @@ function marquerAlerteCompris() {
     alertBox.innerHTML = "Tournoi en cours. Consigne acquittée.";
     alertBox.className = "alert live-consignes-box";
     eqSpan.innerText = "OK";
-    eqSpan.style.color = "#34d399";
+    eqSpan.style.color = "";
     addLiveHistoryEntry('info', 'Consigne de mouvement acquittée par le Master.');
     saveGameStateToSheet();
 }
@@ -243,7 +243,7 @@ function verifierEtReequilibrer() {
         const eqSpan = document.getElementById('stat-equilibre');
         const alertBox = document.getElementById('live-alertes');
         eqSpan.innerText = "FIXE (SNG)";
-        eqSpan.style.color = "#34d399";
+        eqSpan.style.color = "";
         alertBox.innerHTML = "Tournoi SNG en cours. Tables fixes, pas de rééquilibrage.";
         alertBox.className = "alert live-consignes-box";
 
@@ -382,7 +382,7 @@ Le classement général va être mis à jour.`);
     if (nbTablesNecessaires < tablesActivesIds.length) {
         const isFinalTableBreak = (nbTablesNecessaires === 1);
         eqSpan.innerText = isFinalTableBreak ? "TABLE FINALE" : "CASSAGE APPLIQUÉ";
-        eqSpan.style.color = isFinalTableBreak ? "#fbbf24" : "#f43f5e";
+        eqSpan.style.color = isFinalTableBreak ? "#d97706" : "#e11d48";
 
         const randIndex = Math.floor(Math.random() * tablesActivesIds.length);
         const tableAFermerId = tablesActivesIds[randIndex];
@@ -457,7 +457,7 @@ Le classement général va être mis à jour.`);
 
     if (maxJoueurs - minJoueurs >= 2) {
         eqSpan.innerText = "RÉÉQUILIBRAGE APPLIQUÉ";
-        eqSpan.style.color = "#fbbf24";
+        eqSpan.style.color = "#d97706";
 
         const joueursGrandeTable = tablesGenerees[tablePlusGrandeId].filter(s => s.player !== null).map(s => s.player);
         const joueurADeplacer = joueursGrandeTable[Math.floor(Math.random() * joueursGrandeTable.length)];
@@ -486,12 +486,12 @@ Le classement général va être mis à jour.`);
 
     if (alerteIgnoree) {
         eqSpan.innerText = "OK";
-        eqSpan.style.color = "#34d399";
+        eqSpan.style.color = "";
         alertBox.innerHTML = "Tournoi en cours. Toutes les tables sont équilibrées.";
         alertBox.className = "alert live-consignes-box";
     } else {
         eqSpan.innerText = "PARFAIT";
-        eqSpan.style.color = "#34d399";
+        eqSpan.style.color = "";
         alertBox.innerHTML = "Tournoi en cours. Toutes les tables sont parfaitement équilibrées.";
         alertBox.className = "alert live-consignes-box";
     }
