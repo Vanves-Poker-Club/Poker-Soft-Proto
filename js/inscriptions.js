@@ -1,22 +1,51 @@
-function populateDropdowns() {
+function populateJoueursDropdown(selectedJoueur = "") {
     const selJ = document.getElementById('select-joueur');
+    if (!selJ) return;
     selJ.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur --</option>';
     const joueursTries = [...appData.joueurs].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
     joueursTries.forEach(j => {
-        selJ.innerHTML += `<option value="${j}">${j}</option>`;
+        const isSel = (selectedJoueur && j === selectedJoueur) ? 'selected' : '';
+        selJ.innerHTML += `<option value="${j}" ${isSel}>${j}</option>`;
     });
+    if (selectedJoueur) {
+        selJ.value = selectedJoueur;
+    }
+}
+
+function populateDropdowns() {
+    populateJoueursDropdown();
 
     const selT = document.getElementById('select-tournoi');
+    if (!selT) return;
+
+    const currentDomValue = selT.value;
+    const tournoiIdsValides = new Set((appData.tournois || []).map(t => String(t.id)));
+
+    if (currentDomValue && tournoiIdsValides.has(String(currentDomValue))) {
+        activeTournoiId = currentDomValue;
+    } else if (!activeTournoiId || !tournoiIdsValides.has(String(activeTournoiId))) {
+        activeTournoiId = appData.prochainTournoiId || (appData.tournois[0] ? appData.tournois[0].id : null);
+    }
+
     selT.innerHTML = '';
-    appData.tournois.forEach(t => {
-        const isSelected = (t.id === appData.prochainTournoiId) ? 'selected' : '';
+    (appData.tournois || []).forEach(t => {
+        const isSelected = (String(t.id) === String(activeTournoiId)) ? 'selected' : '';
         selT.innerHTML += `<option value="${t.id}" ${isSelected}>${t.displayLabel}</option>`;
     });
 
-    activeTournoiId = appData.prochainTournoiId || (appData.tournois[0] ? appData.tournois[0].id : null);
-    selT.value = activeTournoiId;
+    if (activeTournoiId) {
+        selT.value = activeTournoiId;
+    }
 
     updateInscritsUI();
+}
+
+function getSelectedTournoiId() {
+    const selT = document.getElementById('select-tournoi');
+    if (selT && selT.value) {
+        activeTournoiId = selT.value;
+    }
+    return activeTournoiId;
 }
 
 function onTournoiChange() {
@@ -41,6 +70,9 @@ function onToggleBlockLastMinute(checkbox) {
 }
 
 async function ouvrirModalAjoutJoueur() {
+    // Capture immédiate du tournoi réellement affiché dans la combo AVANT tout dialogue
+    const tournoiCibleId = getSelectedTournoiId();
+
     let clubPassword = "";
     if (!isMaster) {
         clubPassword = await demanderMotDePasseClubAsync();
@@ -56,22 +88,66 @@ async function ouvrirModalAjoutJoueur() {
         return;
     }
 
+    // On réaffirme le tournoi cible (au cas où une sync arrière-plan aurait tourné pendant le prompt)
+    if (tournoiCibleId) {
+        activeTournoiId = tournoiCibleId;
+        const selT = document.getElementById('select-tournoi');
+        if (selT) selT.value = tournoiCibleId;
+    }
+
     appData.joueurs.push(cleanNom);
     appData.joueurs.sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
-    populateDropdowns();
 
-    document.getElementById('select-joueur').value = cleanNom;
-    inscrireJoueurWithPassword(clubPassword);
+    // On ne reconstruit QUE la liste des joueurs, jamais la combo des tournois
+    populateJoueursDropdown(cleanNom);
+
+    inscrireJoueurDirectSurTournoi(cleanNom, tournoiCibleId, clubPassword);
 
     if (scriptUrl) {
-        enqueuePostRequest({ action: "ajouterJoueur", clubPassword: clubPassword, masterToken: isMaster ? masterToken : null, joueur: cleanNom });
+        enqueuePostRequest({
+            action: "ajouterJoueur",
+            clubPassword: clubPassword,
+            masterToken: isMaster ? masterToken : null,
+            joueur: cleanNom
+        });
+    }
+}
+
+function inscrireJoueurDirectSurTournoi(joueur, targetTournoiId, clubPassword) {
+    const tournoiCible = targetTournoiId || getSelectedTournoiId();
+    if (!joueur || !tournoiCible) return;
+
+    if (!appData.inscriptions[tournoiCible]) appData.inscriptions[tournoiCible] = {};
+    const tournoiInsc = appData.inscriptions[tournoiCible];
+
+    if (Array.isArray(tournoiInsc)) {
+        if (!tournoiInsc.includes(joueur)) appData.inscriptions[tournoiCible].push(joueur);
+    } else {
+        appData.inscriptions[tournoiCible][joueur] = { present: false };
+    }
+
+    lastLocalInscriptionTime = Date.now();
+    activeTournoiId = tournoiCible;
+    const selT = document.getElementById('select-tournoi');
+    if (selT) selT.value = tournoiCible;
+    updateInscritsUI();
+
+    if (scriptUrl) {
+        enqueuePostRequest({
+            tournoiId: tournoiCible,
+            joueur: joueur,
+            action: "inscrire",
+            clubPassword: clubPassword,
+            masterToken: isMaster ? masterToken : null
+        });
     }
 }
 
 function updateInscritsUI() {
+    const currentTournoiId = getSelectedTournoiId();
     const list = document.getElementById('list-inscrits');
     list.innerHTML = '';
-    const tournoiInsc = appData.inscriptions[activeTournoiId] || {};
+    const tournoiInsc = appData.inscriptions[currentTournoiId] || {};
 
     let inscritsNoms = Array.isArray(tournoiInsc) ? [...tournoiInsc] : Object.keys(tournoiInsc);
     inscritsNoms.sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
@@ -88,7 +164,7 @@ function updateInscritsUI() {
                 <span>${j}</span>
                 <div style="display:flex; gap:0.5rem; align-items:center;">
                     <span class="${badgeClass}" onclick="togglePresence('${safePlayer}')">${badgeText}</span>
-                    <button onclick="demanderAuthClubEtDesinscrire('${safePlayer}')" style="background:#e11d48; color:white; border:none; padding:0.25rem 0.5rem; border-radius:0.25rem; font-size:0.75rem; width:auto; margin:0;" title="Désinscrire">✕</button>
+                    <button type="button" onclick="demanderAuthClubEtDesinscrire('${safePlayer}')" style="background:#e11d48; color:white; border:none; padding:0.25rem 0.5rem; border-radius:0.25rem; font-size:0.75rem; width:auto; margin:0;" title="Désinscrire">✕</button>
                 </div>
             </li>
         `;
@@ -98,14 +174,15 @@ function updateInscritsUI() {
 }
 
 async function inscrireJoueur() {
+    const tournoiCibleId = getSelectedTournoiId();
     const joueur = document.getElementById('select-joueur').value;
     if (!joueur) {
         alert("Veuillez sélectionner un joueur dans la liste.");
         return;
     }
 
-    if (!appData.inscriptions[activeTournoiId]) appData.inscriptions[activeTournoiId] = {};
-    const tournoiInsc = appData.inscriptions[activeTournoiId];
+    if (!appData.inscriptions[tournoiCibleId]) appData.inscriptions[tournoiCibleId] = {};
+    const tournoiInsc = appData.inscriptions[tournoiCibleId];
     const isAlreadyInscrit = Array.isArray(tournoiInsc) ? tournoiInsc.includes(joueur) : tournoiInsc.hasOwnProperty(joueur);
     
     if (isAlreadyInscrit) {
@@ -129,35 +206,21 @@ async function inscrireJoueur() {
         if (!checkMastershipBeforeAction()) return;
         inscrireDerniereMinute(joueur, clubPassword);
     } else {
-        if (Array.isArray(tournoiInsc)) {
-            appData.inscriptions[activeTournoiId].push(joueur);
-        } else {
-            appData.inscriptions[activeTournoiId][joueur] = { present: false };
-        }
-        updateInscritsUI();
-
-        if (scriptUrl && activeTournoiId) {
-            enqueuePostRequest({ 
-                tournoiId: activeTournoiId, 
-                joueur: joueur, 
-                action: "inscrire", 
-                clubPassword: clubPassword,
-                masterToken: isMaster ? masterToken : null 
-            });
-        }
+        inscrireJoueurDirectSurTournoi(joueur, tournoiCibleId, clubPassword);
     }
     document.getElementById('select-joueur').selectedIndex = 0;
 }
 
 async function desinscrireJoueurAction() {
+    const tournoiCibleId = getSelectedTournoiId();
     const joueur = document.getElementById('select-joueur').value;
     if (!joueur) {
         alert("Veuillez sélectionner un joueur dans la liste.");
         return;
     }
 
-    if (!appData.inscriptions[activeTournoiId]) appData.inscriptions[activeTournoiId] = {};
-    const tournoiInsc = appData.inscriptions[activeTournoiId];
+    if (!appData.inscriptions[tournoiCibleId]) appData.inscriptions[tournoiCibleId] = {};
+    const tournoiInsc = appData.inscriptions[tournoiCibleId];
     const isAlreadyInscrit = Array.isArray(tournoiInsc) ? tournoiInsc.includes(joueur) : tournoiInsc.hasOwnProperty(joueur);
     
     if (!isAlreadyInscrit) {
@@ -176,30 +239,10 @@ async function desinscrireJoueurAction() {
     document.getElementById('select-joueur').selectedIndex = 0;
 }
 
-async function inscrireJoueurWithPassword(clubPassword) {
+async function inscrireJoueurWithPassword(clubPassword, targetTournoiId = null) {
     const joueur = document.getElementById('select-joueur').value;
-    if (!joueur) return;
-
-    if (!appData.inscriptions[activeTournoiId]) appData.inscriptions[activeTournoiId] = {};
-    const tournoiInsc = appData.inscriptions[activeTournoiId];
-
-    if (Array.isArray(tournoiInsc)) {
-        appData.inscriptions[activeTournoiId].push(joueur);
-    } else {
-        appData.inscriptions[activeTournoiId][joueur] = { present: false };
-    }
-    lastLocalInscriptionTime = Date.now();
-    updateInscritsUI();
-
-    if (scriptUrl && activeTournoiId) {
-        enqueuePostRequest({ 
-            tournoiId: activeTournoiId, 
-            joueur: joueur, 
-            action: "inscrire", 
-            clubPassword: clubPassword,
-            masterToken: isMaster ? masterToken : null 
-        });
-    }
+    const tournoiCible = targetTournoiId || getSelectedTournoiId();
+    inscrireJoueurDirectSurTournoi(joueur, tournoiCible, clubPassword);
 }
 
 async function demanderAuthClubEtDesinscrire(joueur) {
@@ -214,8 +257,9 @@ async function demanderAuthClubEtDesinscrire(joueur) {
 }
 
 function inscrireDerniereMinute(joueur, clubPassword) {
-    if (!appData.inscriptions[activeTournoiId]) appData.inscriptions[activeTournoiId] = {};
-    appData.inscriptions[activeTournoiId][joueur] = { present: true };
+    const tournoiCibleId = getSelectedTournoiId();
+    if (!appData.inscriptions[tournoiCibleId]) appData.inscriptions[tournoiCibleId] = {};
+    appData.inscriptions[tournoiCibleId][joueur] = { present: true };
     totalJoueursInitial++;
     lastLocalInscriptionTime = Date.now();
 
@@ -251,10 +295,10 @@ function inscrireDerniereMinute(joueur, clubPassword) {
             tablesGenerees[1].push({ seat: tablesGenerees[1].length + 1, player: joueur });
             alert(`➕ ${joueur} accepté en extra sur ${getTableDisplayName(1)}.`);
         } else {
-            if (Array.isArray(appData.inscriptions[activeTournoiId])) {
-                appData.inscriptions[activeTournoiId] = appData.inscriptions[activeTournoiId].filter(x => x !== joueur);
+            if (Array.isArray(appData.inscriptions[tournoiCibleId])) {
+                appData.inscriptions[tournoiCibleId] = appData.inscriptions[tournoiCibleId].filter(x => x !== joueur);
             } else {
-                delete appData.inscriptions[activeTournoiId][joueur];
+                delete appData.inscriptions[tournoiCibleId][joueur];
             }
             totalJoueursInitial--;
             alert(`❌ Inscription refusée.`);
@@ -265,19 +309,20 @@ function inscrireDerniereMinute(joueur, clubPassword) {
     updateInscritsUI();
     saveGameStateToSheet();
 
-    if (scriptUrl && activeTournoiId) {
+    if (scriptUrl && tournoiCibleId) {
         enqueuePostRequest({ 
-            tournoiId: activeTournoiId, 
+            tournoiId: tournoiCibleId, 
             joueur: joueur, 
             action: "inscrire", 
             clubPassword: clubPassword,
             masterToken: isMaster ? masterToken : null 
         });
-        enqueuePostRequest({ tournoiId: activeTournoiId, joueur: joueur, action: "present", present: true, masterToken: masterToken });
+        enqueuePostRequest({ tournoiId: tournoiCibleId, joueur: joueur, action: "present", present: true, masterToken: masterToken });
     }
 }
 
 function desinscrireJoueurDirect(joueur, clubPassword) {
+    const tournoiCibleId = getSelectedTournoiId();
     const isTournoiStarted = tablesGenerees !== null;
 
     if (isTournoiStarted && !isMaster) {
@@ -298,9 +343,9 @@ function desinscrireJoueurDirect(joueur, clubPassword) {
         if (trouveTable) totalJoueursInitial--;
     }
 
-    const tournoiInsc = appData.inscriptions[activeTournoiId] || {};
+    const tournoiInsc = appData.inscriptions[tournoiCibleId] || {};
     if (Array.isArray(tournoiInsc)) {
-        appData.inscriptions[activeTournoiId] = tournoiInsc.filter(x => x !== joueur);
+        appData.inscriptions[tournoiCibleId] = tournoiInsc.filter(x => x !== joueur);
     } else {
         delete tournoiInsc[joueur];
     }
@@ -312,9 +357,9 @@ function desinscrireJoueurDirect(joueur, clubPassword) {
         saveGameStateToSheet();
     }
 
-    if (scriptUrl && activeTournoiId) {
+    if (scriptUrl && tournoiCibleId) {
         enqueuePostRequest({ 
-            tournoiId: activeTournoiId, 
+            tournoiId: tournoiCibleId, 
             joueur: joueur, 
             action: "desinscrire", 
             clubPassword: clubPassword,
@@ -324,8 +369,9 @@ function desinscrireJoueurDirect(joueur, clubPassword) {
 }
 
 function togglePresence(joueur) {
-    if (!appData.inscriptions[activeTournoiId]) appData.inscriptions[activeTournoiId] = {};
-    const tournoiInsc = appData.inscriptions[activeTournoiId];
+    const tournoiCibleId = getSelectedTournoiId();
+    if (!appData.inscriptions[tournoiCibleId]) appData.inscriptions[tournoiCibleId] = {};
+    const tournoiInsc = appData.inscriptions[tournoiCibleId];
 
     if (typeof tournoiInsc[joueur] === 'undefined') {
         tournoiInsc[joueur] = { present: true };
@@ -337,8 +383,8 @@ function togglePresence(joueur) {
     lastLocalInscriptionTime = Date.now();
     updateInscritsUI();
 
-    if (scriptUrl && activeTournoiId) {
-        enqueuePostRequest({ tournoiId: activeTournoiId, joueur: joueur, action: "present", present: newPresent, masterToken: masterToken });
+    if (scriptUrl && tournoiCibleId) {
+        enqueuePostRequest({ tournoiId: tournoiCibleId, joueur: joueur, action: "present", present: newPresent, masterToken: masterToken });
         if (tablesGenerees !== null && isMaster) {
             saveGameStateToSheet();
         }

@@ -177,11 +177,9 @@ function doGet(e) {
       }
     }
 
-    // Utilisation du cache pour les classements généraux
     const mttData = getCachedClassementData(ss, "Classement MTT", mttTournois, "MTT");
     const sngData = getCachedClassementData(ss, "Classement SNG", sngTournois, "SNG");
     
-    // Enregistrement des joueurs découverts dans les classements
     mttData.classementGeneral.forEach(row => verifierEtAjouterJoueur(ss, row.joueur, joueurs));
     sngData.classementGeneral.forEach(row => verifierEtAjouterJoueur(ss, row.joueur, joueurs));
 
@@ -293,7 +291,7 @@ function doPost(e) {
       }
     }
 
-    const adminActions = ["saveState", "eliminer", "reintegrer", "updateClassementBatch", "resetTournament", "ajouterJoueur"];
+    const adminActions = ["saveState", "eliminer", "reintegrer", "updateClassementBatch", "resetTournament"];
     if (adminActions.includes(action)) {
       const clientToken = data.masterToken;
       const serverToken = PropertiesService.getScriptProperties().getProperty('ACTIVE_MASTER_TOKEN');
@@ -306,7 +304,7 @@ function doPost(e) {
       }
     }
 
-    const playerActions = ["inscrire", "desinscrire", "present"];
+    const playerActions = ["inscrire", "desinscrire", "present", "ajouterJoueur"];
     if (playerActions.includes(action)) {
       const clientToken = data.masterToken;
       const serverToken = PropertiesService.getScriptProperties().getProperty('ACTIVE_MASTER_TOKEN');
@@ -531,7 +529,6 @@ function doPost(e) {
     const rows = sheetInsc.getDataRange().getValues();
 
     if (action === "inscrire") {
-      // Sécurité serveur : vérification du verrou de blocage last minute si les tables sont générées
       let sheetState = ss.getSheetByName("State");
       if (sheetState) {
         let rawState = sheetState.getRange("A1").getValue();
