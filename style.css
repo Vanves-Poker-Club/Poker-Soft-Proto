@@ -58,7 +58,9 @@ body.theme-light {
 
 body { font-family: ui-sans-serif, system-ui, sans-serif; background-color: var(--bg-page); color: var(--text-main); margin: 0; padding: 0; display: flex; flex-direction: column; min-height: 100vh; transition: background-color 0.2s, color 0.2s; }
 header { background-color: var(--bg-surface); border-bottom: 1px solid var(--border-color); padding: 1rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
-h1 { font-size: 1.25rem; font-weight: bold; color: var(--accent-gold); margin: 0; }
+.brand-header { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.club-logo { height: 1.35em; width: auto; max-width: 3.2em; max-height: 100%; object-fit: contain; border-radius: 0.35rem; flex-shrink: 0; display: block; }
+h1 { font-size: 1.25rem; line-height: 1.2; font-weight: bold; color: var(--accent-gold); margin: 0; }
 .nav-buttons { display: flex; gap: 0.25rem; flex-wrap: wrap; align-items: center; }
 main { flex-grow: 1; padding: 1rem; max-width: 72rem; margin: 0 auto; width: 100%; box-sizing: border-box; }
 .hidden { display: none !important; }
