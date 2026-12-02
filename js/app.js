@@ -1,3 +1,37 @@
+const STORAGE_THEME_KEY = 'poker_theme_mode_v1';
+
+function applyThemeMode(mode) {
+    const isLight = (mode === 'light');
+    document.body.classList.toggle('theme-light', isLight);
+    const btn = document.getElementById('btn-theme-toggle');
+    if (btn) {
+        btn.innerText = isLight ? "🌙 Nuit" : "☀️ Jour";
+        btn.title = isLight ? "Passer en mode Nuit" : "Passer en mode Jour";
+    }
+}
+
+function initThemeMode() {
+    let savedMode = 'dark';
+    try {
+        const stored = localStorage.getItem(STORAGE_THEME_KEY);
+        if (stored === 'light' || stored === 'dark') {
+            savedMode = stored;
+        }
+    } catch (e) {}
+    applyThemeMode(savedMode);
+}
+
+function toggleThemeMode() {
+    const isCurrentlyLight = document.body.classList.contains('theme-light');
+    const nextMode = isCurrentlyLight ? 'dark' : 'light';
+    applyThemeMode(nextMode);
+    try {
+        localStorage.setItem(STORAGE_THEME_KEY, nextMode);
+    } catch (e) {}
+}
+
+initThemeMode();
+
 function updateDetailClassementLinks() {
     const linkMtt = document.getElementById('link-detail-mtt');
     const linkSng = document.getElementById('link-detail-sng');
@@ -11,6 +45,7 @@ function updateDetailClassementLinks() {
 }
 
 window.onload = function() {
+    initThemeMode();
     loadPendingQueue();
     startRetryQueueLoop();
     mettreAJourBoutonMasterUI();
@@ -475,8 +510,8 @@ function switchTab(tab) {
         const btn = document.getElementById(`btn-${t}`);
         if (el) el.classList.add('hidden');
         if (btn) {
-            btn.style.backgroundColor = '#334155';
-            btn.style.color = '#cbd5e1';
+            btn.style.backgroundColor = '';
+            btn.style.color = '';
         }
     });
     const targetEl = document.getElementById(`tab-${tab}`);

@@ -196,7 +196,7 @@ function renderTablesUI() {
     container.innerHTML = '';
 
     if (!tablesGenerees) {
-        container.innerHTML = `<p style="color:#94a3b8; font-style:italic;">Aucune table générée pour le moment.</p>`;
+        container.innerHTML = `<p class="muted-text" style="font-style:italic;">Aucune table générée pour le moment.</p>`;
         return;
     }
 
@@ -255,7 +255,7 @@ function renderTablesUI() {
                         <span class="table-color-dot" style="background:${tableColor};"></span>
                         <span>${tableName}</span>
                     </span>
-                    <span style="font-size:0.75rem; color:#94a3b8;">(${actifsCount} joueurs)</span>
+                    <span class="muted-text" style="font-size:0.75rem;">(${actifsCount} joueurs)</span>
                 </div>
                 ${customizerHtml}
                 <div class="seat-list">${seatsHtml}</div>

@@ -32,6 +32,7 @@
             <button onclick="switchTab('mtt')" id="btn-mtt" class="btn-tab">Classement MTT</button>
             <button onclick="switchTab('sng')" id="btn-sng" class="btn-tab">Classement SNG</button>
             <button onclick="gererBoutonMaster()" id="btn-master-toggle" class="btn-tab btn-purple" title="S'authentifier ou se déconnecter du mode Master">👑 Master</button>
+            <button onclick="toggleThemeMode()" id="btn-theme-toggle" class="btn-tab btn-theme" title="Basculer entre le mode Nuit et le mode Jour">☀️ Jour</button>
         </div>
     </header>
 
@@ -39,8 +40,8 @@
         <section id="tab-inscriptions">
             <div class="card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
-                    <h2 style="margin:0; color:#fde68a; font-size:1.125rem;">Inscriptions & Appel (MTT & SNG)</h2>
-                    <span id="loading-status" style="font-size:0.875rem; color:#94a3b8;"></span>
+                    <h2 class="section-heading" style="margin:0; font-size:1.125rem;">Inscriptions & Appel (MTT & SNG)</h2>
+                    <span id="loading-status" class="muted-text" style="font-size:0.875rem;"></span>
                 </div>
                 
                 <div class="grid-2">
@@ -62,15 +63,15 @@
                     <button onclick="desinscrireJoueurAction()" id="btn-desinscrire" class="btn-rose" style="flex:1;">Désinscrire</button>
                     <button onclick="ouvrirModalAjoutJoueur()" class="btn-blue" style="width:auto; padding:0.5rem 1rem;">+ Ajouter un nouveau joueur</button>
                 </div>
-                <div id="master-last-minute-container" style="margin-top: 1rem; display: none; align-items: center; gap: 0.5rem; background: #0f172a; padding: 0.75rem; border-radius: 0.375rem; border: 1px solid #334155;">
+                <div id="master-last-minute-container" class="master-last-minute-box" style="margin-top: 1rem; display: none; align-items: center; gap: 0.5rem; padding: 0.75rem; border-radius: 0.375rem;">
                     <input type="checkbox" id="chk-block-last-minute" onchange="onToggleBlockLastMinute(this)" style="width: auto; margin: 0; cursor: pointer;">
-                    <label for="chk-block-last-minute" style="margin: 0; color: #fde68a; cursor: pointer; font-size: 0.875rem;">Bloquer les inscriptions de dernière minute (après génération des tables)</label>
+                    <label for="chk-block-last-minute" class="section-heading" style="margin: 0; cursor: pointer; font-size: 0.875rem;">Bloquer les inscriptions de dernière minute (après génération des tables)</label>
                 </div>
             </div>
 
             <div class="card">
-                <h3 style="margin-top:0; color:#cbd5e1; font-size:1rem;">Liste des Inscrits & Appel (<span id="count-inscrits">0</span>)</h3>
-                <p style="font-size:0.75rem; color:#94a3b8; margin-top:0;">Inscriptions de dernière minute possibles. Gestion des présences ouverte.</p>
+                <h3 class="sub-heading" style="margin-top:0; font-size:1rem;">Liste des Inscrits & Appel (<span id="count-inscrits">0</span>)</h3>
+                <p class="muted-text" style="font-size:0.75rem; margin-top:0;">Inscriptions de dernière minute possibles. Gestion des présences ouverte.</p>
                 <ul id="list-inscrits"></ul>
             </div>
         </section>
@@ -78,7 +79,7 @@
         <section id="tab-tables" class="hidden">
             <div class="card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:1rem;">
-                    <h2 style="margin:0; color:#fde68a; font-size:1.125rem;">Répartition des Tables</h2>
+                    <h2 class="section-heading" style="margin:0; font-size:1.125rem;">Répartition des Tables</h2>
                     <div>
                         <button onclick="genererTables()" id="btn-generer-tables" class="btn-amber" style="width:auto; padding:0.5rem 1rem; margin:0;">🎲 Créer / Mélanger les tables</button>
                     </div>
@@ -92,7 +93,7 @@
 
         <section id="tab-live" class="hidden">
             <div class="card text-center" style="margin-bottom:1.5rem; padding: 1.25rem;">
-                <span id="live-niveau" style="font-size:1.1rem; text-transform:uppercase; color:#94a3b8; font-weight:bold; display:block;">Niveau 1</span>
+                <span id="live-niveau" class="live-niveau-label">Niveau 1</span>
                 <div id="live-blinds" class="live-blinds-display">50 / 100 <span class="live-ante-line">(Ante 50)</span></div>
                 <div id="live-chrono" class="font-mono live-chrono-display">20:00</div>
 
@@ -127,7 +128,7 @@
 
             <div class="grid-2 grid-2-live" style="margin-bottom:1.5rem;">
                 <div class="card" style="margin-bottom:0;">
-                    <h3 style="margin-top:0; color:#fde68a; font-size:1rem;">Consignes & Historique du Tournoi</h3>
+                    <h3 class="section-heading" style="margin-top:0; font-size:1rem;">Consignes & Historique du Tournoi</h3>
 
                     <div style="margin-bottom:1.25rem;">
                         <label>Consignes / Mouvements requis :</label>
@@ -139,7 +140,7 @@
                     <div>
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
                             <label style="margin:0;">Historique récent :</label>
-                            <span id="live-history-count" style="font-size:0.75rem; color:#64748b;"></span>
+                            <span id="live-history-count" class="muted-text" style="font-size:0.75rem;"></span>
                         </div>
                         <div id="live-history-log" class="history-log">
                             <div class="history-empty">Aucune action enregistrée pour le moment.</div>
@@ -149,10 +150,10 @@
 
                 <div class="card text-center" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:center;">
                     <div class="live-stats-list">
-                        <div>Suivant : <span id="stat-suivant" style="font-weight:bold; color:#fbbf24;">Niveau 2</span></div>
+                        <div>Suivant : <span id="stat-suivant" class="stat-accent-amber">Niveau 2</span></div>
                         <div>Restants : <span id="stat-restants" style="font-weight:bold;">0</span> / <span id="stat-total">0</span></div>
-                        <div>Tapis Moyen : <span id="stat-tapis-moyen" style="font-weight:bold; color:#60a5fa;">0</span></div>
-                        <div>État Tables : <span id="stat-equilibre" style="font-weight:bold; color:#34d399;">OK</span></div>
+                        <div>Tapis Moyen : <span id="stat-tapis-moyen" class="stat-accent-blue">0</span></div>
+                        <div>État Tables : <span id="stat-equilibre" class="stat-accent-green">OK</span></div>
                     </div>
                 </div>
             </div>
@@ -160,7 +161,7 @@
 
         <section id="tab-classement" class="hidden">
             <div class="card">
-                <h2 style="margin-top:0; color:#fde68a; font-size:1.125rem;">Classement du Tournoi en Cours</h2>
+                <h2 class="section-heading" style="margin-top:0; font-size:1.125rem;">Classement du Tournoi en Cours</h2>
                 <div id="classement-container" style="margin-top:1rem;"></div>
             </div>
         </section>
@@ -168,11 +169,11 @@
         <section id="tab-mtt" class="hidden">
             <div class="card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
-                    <h2 style="margin:0; color:#fbbf24; font-size:1.125rem;">🏆 Classement Général MTT de la Saison</h2>
-                    <a id="link-detail-mtt" href="#" target="_blank" rel="noopener noreferrer" style="color:#60a5fa; font-size:0.875rem; font-weight:600; text-decoration:underline;">📊 Classement détaillé</a>
+                    <h2 class="gold-heading" style="margin:0; font-size:1.125rem;">🏆 Classement Général MTT de la Saison</h2>
+                    <a id="link-detail-mtt" href="#" target="_blank" rel="noopener noreferrer" class="detail-link">📊 Classement détaillé</a>
                 </div>
                 <div id="general-container-mtt">
-                    <p style="color:#94a3b8; font-style:italic;">Chargement du classement MTT...</p>
+                    <p class="muted-text" style="font-style:italic;">Chargement du classement MTT...</p>
                 </div>
             </div>
         </section>
@@ -180,11 +181,11 @@
         <section id="tab-sng" class="hidden">
             <div class="card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
-                    <h2 style="margin:0; color:#fbbf24; font-size:1.125rem;">🏆 Classement Général SNG de la Saison</h2>
-                    <a id="link-detail-sng" href="#" target="_blank" rel="noopener noreferrer" style="color:#60a5fa; font-size:0.875rem; font-weight:600; text-decoration:underline;">📊 Classement détaillé</a>
+                    <h2 class="gold-heading" style="margin:0; font-size:1.125rem;">🏆 Classement Général SNG de la Saison</h2>
+                    <a id="link-detail-sng" href="#" target="_blank" rel="noopener noreferrer" class="detail-link">📊 Classement détaillé</a>
                 </div>
                 <div id="general-container-sng">
-                    <p style="color:#94a3b8; font-style:italic;">Chargement du classement SNG...</p>
+                    <p class="muted-text" style="font-style:italic;">Chargement du classement SNG...</p>
                 </div>
             </div>
         </section>
