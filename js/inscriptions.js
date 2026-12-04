@@ -173,6 +173,91 @@ function updateInscritsUI() {
     renderTablesUI();
 }
 
+function formaterTitreTournoiWhatsApp(tournoiObj, fallbackText) {
+    const raw = (tournoiObj && tournoiObj.displayLabel) ? tournoiObj.displayLabel : (fallbackText || "");
+    const dateMatch = raw.match(/(\d{2}\/\d{2}\/\d{4})/);
+    if (dateMatch) {
+        const dateStr = dateMatch[1];
+        const idx = raw.lastIndexOf(dateStr);
+        const beforeDate = raw.slice(0, idx);
+        const afterDate = raw.slice(idx + dateStr.length);
+        return `${beforeDate}*${dateStr}*${afterDate}`;
+    }
+    return raw;
+}
+
+function normaliserUrlHyperlienWhatsApp(rawHref) {
+    let url = (rawHref || window.location.href || "").split('#')[0].split('?')[0].trim();
+    if (url && !/^https?:\/\//i.test(url)) {
+        url = `https://${url}`;
+    }
+    return url;
+}
+
+async function copierListeInscritsWhatsApp() {
+    const currentTournoiId = getSelectedTournoiId();
+    const tournoi = (appData.tournois || []).find(t => String(t.id) === String(currentTournoiId));
+    const selT = document.getElementById('select-tournoi');
+    const fallbackLabel = (selT && selT.selectedOptions && selT.selectedOptions[0])
+        ? selT.selectedOptions[0].text
+        : (currentTournoiId || "");
+    const tournoiFormate = formaterTitreTournoiWhatsApp(tournoi, fallbackLabel);
+
+    const tournoiInsc = appData.inscriptions[currentTournoiId] || {};
+    const inscritsNoms = (Array.isArray(tournoiInsc) ? [...tournoiInsc] : Object.keys(tournoiInsc))
+        .sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+
+    const appUrl = normaliserUrlHyperlienWhatsApp(window.location.href);
+    const listeTexte = inscritsNoms.length > 0
+        ? inscritsNoms.join('\n')
+        : "(Aucun inscrit pour le moment)";
+
+    const message = [
+        `♠️ *Inscriptions pour le tournoi ${tournoiFormate} ♥️*`,
+        ``,
+        `♣️ Pour s'inscrire, suivez le lien : ♦️`,
+        `${appUrl}`,
+        ``,
+        `*Nombre d'inscrits : ${inscritsNoms.length}*`,
+        listeTexte
+    ].join('\n');
+
+    let copieReussie = false;
+    if (navigator.clipboard && window.isSecureContext) {
+        try {
+            await navigator.clipboard.writeText(message);
+            copieReussie = true;
+        } catch (e) {}
+    }
+
+    if (!copieReussie) {
+        const textarea = document.createElement('textarea');
+        textarea.value = message;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        try {
+            copieReussie = document.execCommand('copy');
+        } catch (e) {}
+        document.body.removeChild(textarea);
+    }
+
+    const btn = document.getElementById('btn-copy-inscrits');
+    if (btn && copieReussie) {
+        const originalText = btn.innerText;
+        btn.innerText = '✅ Copié !';
+        btn.style.opacity = '1';
+        setTimeout(() => {
+            btn.innerText = originalText;
+            btn.style.opacity = '0.8';
+        }, 2000);
+    } else if (!copieReussie) {
+        alert("Impossible de copier automatiquement. Voici le texte :\n\n" + message);
+    }
+}
+
 async function inscrireJoueur() {
     const tournoiCibleId = getSelectedTournoiId();
     const joueur = document.getElementById('select-joueur').value;
