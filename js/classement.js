@@ -98,7 +98,7 @@ function onDragClassementEnd() {
     draggedPlayerName = null;
 }
 
-function onDropClassement(event, targetPlayerName) {
+async function onDropClassement(event, targetPlayerName) {
     event.preventDefault();
     event.currentTarget.classList.remove('drag-over');
     isDraggingClassement = false;
@@ -152,6 +152,9 @@ function onDropClassement(event, targetPlayerName) {
 
         renderClassementUI();
         saveGameStateToSheet();
+        if (typeof flushDebouncedSaveState === 'function') {
+            await flushDebouncedSaveState();
+        }
 
         if (scriptUrl && activeTournoiId) {
             const classementMap = {};
@@ -163,7 +166,9 @@ function onDropClassement(event, targetPlayerName) {
                 tableNum: tableId,
                 classementMap: classementMap
             });
-            setTimeout(() => loadDataFromSheet(), 1500);
+            if (typeof flushPendingQueue === 'function') {
+                await flushPendingQueue();
+            }
         }
         return;
     }
@@ -191,6 +196,9 @@ function onDropClassement(event, targetPlayerName) {
     joueursEliminesHistorique = eliminesTries;
     renderClassementUI();
     saveGameStateToSheet();
+    if (typeof flushDebouncedSaveState === 'function') {
+        await flushDebouncedSaveState();
+    }
 
     let classementMap = {};
     joueursEliminesHistorique.forEach(item => {
@@ -204,7 +212,9 @@ function onDropClassement(event, targetPlayerName) {
             masterToken: masterToken,
             classementMap: classementMap
         });
-        setTimeout(() => loadDataFromSheet(), 1500);
+        if (typeof flushPendingQueue === 'function') {
+            await flushPendingQueue();
+        }
     }
 }
 

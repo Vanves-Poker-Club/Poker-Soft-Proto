@@ -234,7 +234,8 @@ function applyServerPayload(data) {
                 syncRemoteLiveState(remoteState);
             } else {
                 const remoteAt = Number(remoteState.eventAt) || 0;
-                if (remoteAt > lastEventAt && pendingRequests.length === 0) {
+                const hasDebouncedSave = (typeof saveStatePendingPayloads !== 'undefined' && !!saveStatePendingPayloads[String(activeTournoiId)]);
+                if (remoteAt > lastEventAt && pendingRequests.length === 0 && !hasDebouncedSave) {
                     applyAuthoritativeTournamentState(activeTournoiId, remoteState, data.serverTime);
                 } else if (chronoIsRunning && chronoEndTime) {
                     const changed = reconcileChronoState({ playSoundOnAdvance: true, logHistory: true, stopAtEnd: true });

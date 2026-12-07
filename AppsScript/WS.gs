@@ -339,18 +339,41 @@ function doPost(e) {
       const isSNG = tournoiId && tournoiId.startsWith("sng_");
       const sheetName = isSNG ? "Classement SNG" : "Classement MTT";
       const rawId = tournoiId.replace(/^(mtt_|sng_)/, "");
-      const colPrefix = isSNG ? "SNG" : "MTT";
 
       const sheetClassement = ss.getSheetByName(sheetName);
       if (sheetClassement) {
         const rows = sheetClassement.getDataRange().getValues();
         let jCol = -1, targetCol = -1;
 
-        for (let r = 0; r < rows.length; r++) {
-          for (let c = 0; c < rows[r].length; c++) {
-            const val = String(rows[r][c]).trim();
-            if (val === "Joueur" && jCol === -1) jCol = c;
-            if (!isSNG && val === `${colPrefix} ${rawId}` && targetCol === -1) targetCol = c;
+        if (isSNG) {
+          let intituleTournoi = "SNG " + rawId;
+          const sheetCalSNG = ss.getSheetByName("Calendrier SNG");
+          if (sheetCalSNG) {
+            const calData = sheetCalSNG.getDataRange().getValues();
+            for (let i = 1; i < calData.length; i++) {
+              if (String(calData[i][0]).trim() === String(rawId).trim()) {
+                intituleTournoi = String(calData[i][2]).trim();
+                break;
+              }
+            }
+          }
+          const prefixTarget = data.tableNum ? `${intituleTournoi} - Table ${data.tableNum}` : `${intituleTournoi} - Table`;
+          for (let r = 0; r < rows.length; r++) {
+            for (let c = 0; c < rows[r].length; c++) {
+              const val = String(rows[r][c]).trim();
+              if (val === "Joueur" && jCol === -1) jCol = c;
+              if (targetCol === -1 && (val === prefixTarget || (!data.tableNum && val.startsWith(prefixTarget)))) {
+                targetCol = c;
+              }
+            }
+          }
+        } else {
+          for (let r = 0; r < rows.length; r++) {
+            for (let c = 0; c < rows[r].length; c++) {
+              const val = String(rows[r][c]).trim();
+              if (val === "Joueur" && jCol === -1) jCol = c;
+              if (val === `MTT ${rawId}` && targetCol === -1) targetCol = c;
+            }
           }
         }
 
@@ -363,6 +386,33 @@ function doPost(e) {
           }
         }
       }
+
+      // Synchronise également joueursEliminesHistorique dans l'onglet State pour éviter tout écrasement ultérieur
+      let sheetState = ss.getSheetByName("State");
+      if (sheetState && tournoiId) {
+        let allStates = {};
+        const rawState = sheetState.getRange("A1").getValue();
+        if (rawState) {
+          try { allStates = JSON.parse(rawState); } catch (e) {}
+        }
+        if (allStates[tournoiId]) {
+          const st = allStates[tournoiId];
+          if (Array.isArray(st.joueursEliminesHistorique)) {
+            st.joueursEliminesHistorique = st.joueursEliminesHistorique.map(item => {
+              if (classementMap.hasOwnProperty(item.joueur)) {
+                return Object.assign({}, item, { classement: classementMap[item.joueur] });
+              }
+              return item;
+            });
+          }
+          const nowEventAt = Date.now();
+          st.eventAt = Math.max(Number(st.eventAt) || 0, nowEventAt);
+          st.eventId = 'evt_' + nowEventAt + '_' + Math.random().toString(36).substr(2, 6);
+          allStates[tournoiId] = st;
+          sheetState.getRange("A1").setValue(JSON.stringify(allStates));
+        }
+      }
+
       clearClassementCache();
       return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
     }
@@ -724,7 +774,6 @@ function processEliminationServer(ss, tournoiId, joueur) {
     }
   }
 
-  // Retirer le joueur éliminé de son siège
   const seatObj = state.tablesGenerees[origTableId].find(s => s.seat == origSeat);
   if (seatObj) seatObj.player = null;
 
@@ -765,7 +814,6 @@ function processEliminationServer(ss, tournoiId, joueur) {
       if (lastSeatObj) lastSeatObj.player = null;
     }
   } else {
-    // Logique MTT : vainqueur final, cassage de table / table finale ou rééquilibrage
     const maxPerTable = getMaxJoueursParTableFromSheet(ss, false);
     const finalTableSize = getServerFinalTableSize(maxPerTable);
 
