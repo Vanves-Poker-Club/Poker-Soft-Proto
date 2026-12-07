@@ -111,6 +111,82 @@ function isIncomingEventNewer(state) {
     return true;
 }
 
+function applyAuthoritativeTournamentState(tournoiId, state, serverTime) {
+    if (!tournoiId || !state) return;
+    if (typeof serverTime === 'number' && !isNaN(serverTime)) {
+        clockOffsetMs = Number(serverTime) - Date.now();
+    }
+
+    if (!appData.allStates) appData.allStates = {};
+    appData.allStates[tournoiId] = state;
+
+    if (String(tournoiId) !== String(activeTournoiId)) return;
+
+    lastEventId = state.eventId ? String(state.eventId) : lastEventId;
+    if (state.eventAt) lastEventAt = Math.max(lastEventAt, Number(state.eventAt) || 0);
+
+    tablesGenerees = state.tablesGenerees || null;
+    tablesMeta = state.tablesMeta || {};
+    ensureTablesMeta();
+    totalJoueursInitial = state.totalJoueursInitial || totalJoueursInitial;
+    joueursEliminesHistorique = state.joueursEliminesHistorique || [];
+    if (Array.isArray(state.liveActionHistory)) {
+        liveActionHistory = state.liveActionHistory;
+    }
+
+    if (state.bloquerLastMinute !== undefined) {
+        bloquerLastMinute = !!state.bloquerLastMinute;
+        const chk = document.getElementById('chk-block-last-minute');
+        if (chk) chk.checked = bloquerLastMinute;
+    }
+
+    const alertBox = document.getElementById('live-alertes');
+    if (alertBox && state.derniereAlerte) {
+        let consigneNettoyee = state.derniereAlerte
+            .replace(/<div[^>]*>\s*<button[^>]*>Compris<\/button>\s*<\/div>/gi, '')
+            .replace(/<button[^>]*>Compris<\/button>/gi, '');
+        if (isMaster && consignesContiennentUneAlerte(state.derniereAlerte) && !state.derniereAlerte.includes('TOURNOI TERMINÉ')) {
+            consigneNettoyee += `<div style="margin-top:0.75rem;"><button onclick="marquerAlerteCompris()" style="background:#d97706; color:white; padding:0.35rem 0.75rem; border-radius:0.25rem; font-size:0.875rem; width:auto; margin:0;">Compris</button></div>`;
+        }
+        alertBox.innerHTML = consigneNettoyee;
+        alertBox.className = consignesContiennentUneAlerte(state.derniereAlerte)
+            ? "alert alert-action live-consignes-box"
+            : "alert live-consignes-box";
+    }
+
+    if (!state.chronoIsRunning && chronoIsRunning) {
+        if (chronoTimer) {
+            clearInterval(chronoTimer);
+            chronoTimer = null;
+        }
+        chronoIsRunning = false;
+        chronoEndTime = null;
+        const btn = document.getElementById('btn-chrono');
+        if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
+    }
+
+    updateChronoUI();
+    renderTablesUI();
+    renderLiveHistoryUI();
+    recalculerStatistiquesLive();
+    populateEliminerDropdown();
+
+    const selReint = document.getElementById('select-reintegrer');
+    if (selReint) {
+        selReint.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur à réintégrer --</option>';
+        if (joueursEliminesHistorique.length > 0) {
+            [...joueursEliminesHistorique].reverse().forEach(item => {
+                const tLabel = item.origTableId ? ` · ${getTableDisplayName(item.origTableId)}` : '';
+                selReint.innerHTML += `<option value="${item.joueur}">${item.joueur} (Place: ${item.classement}${tLabel})</option>`;
+            });
+        }
+    }
+
+    if (!document.getElementById('tab-classement').classList.contains('hidden') && !isDraggingClassement) {
+        renderClassementUI();
+    }
+}
+
 function applyServerPayload(data) {
     if (!data) return;
 
@@ -156,10 +232,16 @@ function applyServerPayload(data) {
         if (remoteState) {
             if (!isMaster) {
                 syncRemoteLiveState(remoteState);
-            } else if (chronoIsRunning && chronoEndTime) {
-                const changed = reconcileChronoState({ playSoundOnAdvance: true, logHistory: true, stopAtEnd: true });
-                updateChronoUI();
-                if (changed) saveGameStateToSheet();
+            } else {
+                // Si une élimination spectateur plus récente que le dernier événement local du Master a eu lieu, on l'applique
+                const remoteAt = Number(remoteState.eventAt) || 0;
+                if (remoteAt > lastEventAt && pendingRequests.length === 0) {
+                    applyAuthoritativeTournamentState(activeTournoiId, remoteState, data.serverTime);
+                } else if (chronoIsRunning && chronoEndTime) {
+                    const changed = reconcileChronoState({ playSoundOnAdvance: true, logHistory: true, stopAtEnd: true });
+                    updateChronoUI();
+                    if (changed) saveGameStateToSheet();
+                }
             }
         } else {
             lastEventId = null;
@@ -288,6 +370,7 @@ function syncRemoteLiveState(state) {
     renderTablesUI();
     renderLiveHistoryUI();
     recalculerStatistiquesLive();
+    populateEliminerDropdown();
 }
 
 function loadDataFromSheet() {
@@ -475,12 +558,18 @@ function saveGameStateToSheet() {
     if (!appData.allStates) appData.allStates = {};
     appData.allStates[activeTournoiId] = state;
 
-    enqueuePostRequest({
+    const payload = {
         tournoiId: activeTournoiId,
         action: "saveState",
         masterToken: masterToken,
         state: state
-    });
+    };
+
+    if (typeof scheduleDebouncedSaveState === 'function') {
+        scheduleDebouncedSaveState(payload);
+    } else {
+        enqueuePostRequest(payload);
+    }
 }
 
 function checkTournoiLockStatus() {

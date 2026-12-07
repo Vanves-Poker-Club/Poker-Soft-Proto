@@ -18,7 +18,7 @@
     </div>
 
     <div id="spectator-banner">
-        👀 MODE SPECTATEUR : Vous visualisez le tournoi en direct. Le Maître du tournoi gère les commandes. (Cliquez sur "👑 Master" pour vous authentifier et reprendre le contrôle).
+        👀 MODE SPECTATEUR : Vous visualisez le tournoi en direct (vous pouvez déclarer l'élimination d'un joueur avec le code du club).
     </div>
 
     <header>
@@ -108,7 +108,7 @@
                 <div id="live-chrono" class="font-mono live-chrono-display">20:00</div>
 
                 <div id="master-chrono-controls" class="live-controls-bar">
-                    <div class="live-chrono-group">
+                    <div id="master-chrono-buttons" class="live-chrono-group">
                         <button type="button" onclick="promptPrevLevel()" id="btn-prev-level" style="padding:0.5rem 0.75rem; margin:0; font-size:0.875rem; background-color:#334155; color:white; width:auto;">Niveau -</button>
                         <button type="button" onclick="resetChrono()" id="btn-reset" style="padding:0.5rem 0.75rem; margin:0; font-size:0.875rem; background-color:#e11d48; color:white; width:auto;">Reset</button>
                         <button type="button" onclick="toggleChrono()" id="btn-chrono" class="btn-green" style="padding:0.5rem 1.15rem; margin:0; font-size:0.875rem; width:auto;">Start</button>
@@ -201,13 +201,13 @@
         </section>
     </main>
 
-    <script src="js/state.js?v=5"></script>
-    <script src="js/queue.js?v=4"></script>
-    <script src="js/auth.js?v=4"></script>
-    <script src="js/inscriptions.js?v=5"></script>
-    <script src="js/tables.js?v=6"></script>
-    <script src="js/live.js?v=4"></script>
+    <script src="js/state.js?v=6"></script>
+    <script src="js/queue.js?v=5"></script>
+    <script src="js/auth.js?v=5"></script>
+    <script src="js/inscriptions.js?v=6"></script>
+    <script src="js/tables.js?v=7"></script>
+    <script src="js/live.js?v=5"></script>
     <script src="js/classement.js?v=4"></script>
-    <script src="js/app.js?v=5"></script>
+    <script src="js/app.js?v=6"></script>
 </body>
 </html>

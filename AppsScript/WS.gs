@@ -291,7 +291,7 @@ function doPost(e) {
       }
     }
 
-    const adminActions = ["saveState", "eliminer", "reintegrer", "updateClassementBatch", "resetTournament"];
+    const adminActions = ["saveState", "reintegrer", "updateClassementBatch", "resetTournament"];
     if (adminActions.includes(action)) {
       const clientToken = data.masterToken;
       const serverToken = PropertiesService.getScriptProperties().getProperty('ACTIVE_MASTER_TOKEN');
@@ -304,7 +304,7 @@ function doPost(e) {
       }
     }
 
-    const playerActions = ["inscrire", "desinscrire", "present", "ajouterJoueur"];
+    const playerActions = ["inscrire", "desinscrire", "present", "ajouterJoueur", "eliminer"];
     if (playerActions.includes(action)) {
       const clientToken = data.masterToken;
       const serverToken = PropertiesService.getScriptProperties().getProperty('ACTIVE_MASTER_TOKEN');
@@ -317,6 +317,7 @@ function doPost(e) {
         if (expectedClubPassword && clubPasswordSaisi !== expectedClubPassword) {
           return ContentService.createTextOutput(JSON.stringify({ 
             status: "error", 
+            code: "INVALID_CLUB_PASSWORD",
             message: "Code secret du club incorrect. Action refusée." 
           })).setMimeType(ContentService.MimeType.JSON);
         }
@@ -447,10 +448,9 @@ function doPost(e) {
     }
 
     if (action === "eliminer") {
-      const tableNum = data.tableNum !== undefined ? data.tableNum : (data.table !== undefined ? data.table : 1);
-      updateClassementSheet(ss, tournoiId, data.joueur, data.classement, tableNum);
-      clearClassementCache();
-      return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+      const elimResult = processEliminationServer(ss, tournoiId, data.joueur);
+      return ContentService.createTextOutput(JSON.stringify(elimResult))
+        .setMimeType(ContentService.MimeType.JSON);
     }
 
     if (action === "reintegrer") {
@@ -579,6 +579,342 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function getServerTableDisplayName(state, tId) {
+  if (state && state.tablesMeta && state.tablesMeta[tId] && state.tablesMeta[tId].name) {
+    return state.tablesMeta[tId].name;
+  }
+  const palette = ["Rouge", "Bleu", "Jaune", "Vert", "Orange", "Violet", "Cyan", "Rose"];
+  const idx = Math.max(0, (parseInt(tId, 10) || 1) - 1);
+  return `Table ${palette[idx % palette.length]}`;
+}
+
+function getServerTableColor(state, tId) {
+  if (state && state.tablesMeta && state.tablesMeta[tId] && state.tablesMeta[tId].color) {
+    return state.tablesMeta[tId].color;
+  }
+  const palette = ["#ef4444", "#3b82f6", "#eab308", "#10b981", "#f97316", "#a855f7", "#06b6d4", "#ec4899"];
+  const idx = Math.max(0, (parseInt(tId, 10) || 1) - 1);
+  return palette[idx % palette.length];
+}
+
+function formatServerTableSpan(state, tId, extraText) {
+  const name = getServerTableDisplayName(state, tId);
+  const color = getServerTableColor(state, tId);
+  return `<span style="color:${color}; font-weight:800;">${name}${extraText || ''}</span>`;
+}
+
+function formatServerHeureAction() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone() || "Europe/Paris", "HH:mm:ss");
+}
+
+function pushServerHistory(state, type, htmlMessage, dedupKey) {
+  if (!Array.isArray(state.liveActionHistory)) state.liveActionHistory = [];
+  if (dedupKey && state.liveActionHistory.length > 0 && state.liveActionHistory[0].dedupKey === dedupKey) {
+    return;
+  }
+  state.liveActionHistory.unshift({
+    id: 'hist_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+    time: formatServerHeureAction(),
+    type: type || 'info',
+    html: htmlMessage,
+    dedupKey: dedupKey || null
+  });
+  if (state.liveActionHistory.length > 12) {
+    state.liveActionHistory = state.liveActionHistory.slice(0, 12);
+  }
+}
+
+function getServerFinalTableSize(maxPerTable) {
+  if (maxPerTable === 6 || maxPerTable === 7) {
+    return maxPerTable + 1;
+  }
+  return maxPerTable;
+}
+
+function getMaxJoueursParTableFromSheet(ss, isSNG) {
+  let maxPerTable = 6;
+  try {
+    const sheetStruct = ss.getSheetByName(isSNG ? "Structure SNG" : "Structure MTT");
+    if (sheetStruct) {
+      const valI3 = sheetStruct.getRange("I3").getValue();
+      if (valI3 !== "" && !isNaN(valI3)) {
+        maxPerTable = parseInt(valI3, 10);
+      }
+    }
+  } catch (e) {}
+  return maxPerTable;
+}
+
+function processEliminationServer(ss, tournoiId, joueur) {
+  if (!tournoiId || !joueur) {
+    return { status: "error", message: "Paramètres manquants pour l'élimination." };
+  }
+
+  let sheetState = ss.getSheetByName("State");
+  if (!sheetState) sheetState = ss.insertSheet("State");
+
+  let allStates = {};
+  const rawState = sheetState.getRange("A1").getValue();
+  if (rawState) {
+    try { allStates = JSON.parse(rawState); } catch (e) {}
+  }
+
+  const state = allStates[tournoiId];
+  if (!state || !state.tablesGenerees) {
+    return { status: "error", message: "Les tables ne sont pas encore générées pour ce tournoi." };
+  }
+
+  if (!Array.isArray(state.joueursEliminesHistorique)) {
+    state.joueursEliminesHistorique = [];
+  }
+
+  const joueurClean = cleanStr(joueur);
+  const dejaElimine = state.joueursEliminesHistorique.some(item => cleanStr(item.joueur) === joueurClean);
+  if (dejaElimine) {
+    return {
+      status: "already_eliminated",
+      serverTime: Date.now(),
+      message: `${joueur} a déjà été éliminé.`,
+      state: state
+    };
+  }
+
+  let restantsCount = 0;
+  let origTableId = null;
+  let origSeat = null;
+  let exactPlayerName = joueur;
+
+  Object.keys(state.tablesGenerees).forEach(tId => {
+    const seats = state.tablesGenerees[tId] || [];
+    seats.forEach(s => {
+      if (s.player) {
+        restantsCount++;
+        if (cleanStr(s.player) === joueurClean) {
+          origTableId = String(tId);
+          origSeat = s.seat;
+          exactPlayerName = s.player;
+        }
+      }
+    });
+  });
+
+  if (!origTableId) {
+    return {
+      status: "already_eliminated",
+      serverTime: Date.now(),
+      message: `${joueur} n'est plus actif sur les tables.`,
+      state: state
+    };
+  }
+
+  const isSNG = String(tournoiId).startsWith("sng_");
+  let classementAttribue = Math.max(1, restantsCount);
+  let dernierJoueurTableSNG = null;
+  let dernierSeatTableSNG = null;
+
+  if (isSNG) {
+    const tableSeats = state.tablesGenerees[origTableId] || [];
+    const autresActifs = tableSeats.filter(s => s.player !== null && cleanStr(s.player) !== joueurClean);
+    classementAttribue = autresActifs.length + 1;
+    if (autresActifs.length === 1) {
+      dernierJoueurTableSNG = autresActifs[0].player;
+      dernierSeatTableSNG = autresActifs[0].seat;
+    }
+  }
+
+  // Retirer le joueur éliminé de son siège
+  const seatObj = state.tablesGenerees[origTableId].find(s => s.seat == origSeat);
+  if (seatObj) seatObj.player = null;
+
+  state.joueursEliminesHistorique.push({
+    joueur: exactPlayerName,
+    classement: classementAttribue,
+    origTableId: origTableId,
+    origSeat: origSeat
+  });
+
+  updateClassementSheet(ss, tournoiId, exactPlayerName, classementAttribue, origTableId);
+
+  const tableSuffix = origTableId ? ` (${formatServerTableSpan(state, origTableId)})` : '';
+  pushServerHistory(state, 'elim', `❌ Élimination : <b>${exactPlayerName}</b> · Place <b>#${classementAttribue}</b>${tableSuffix}`);
+
+  let winnerMTT = null;
+
+  if (isSNG) {
+    state.derniereAlerte = "Tournoi SNG en cours. Tables fixes, pas de rééquilibrage.";
+    if (dernierJoueurTableSNG) {
+      const dejaPremier = state.joueursEliminesHistorique.some(item => cleanStr(item.joueur) === cleanStr(dernierJoueurTableSNG));
+      if (!dejaPremier) {
+        state.joueursEliminesHistorique.push({
+          joueur: dernierJoueurTableSNG,
+          classement: 1,
+          origTableId: origTableId,
+          origSeat: dernierSeatTableSNG
+        });
+        updateClassementSheet(ss, tournoiId, dernierJoueurTableSNG, 1, origTableId);
+        pushServerHistory(
+          state,
+          'info',
+          `🏆 Vainqueur ${formatServerTableSpan(state, origTableId)} : <b>${dernierJoueurTableSNG}</b> (#1)`,
+          `sng_win_${origTableId}_${dernierJoueurTableSNG}`
+        );
+      }
+      const lastSeatObj = state.tablesGenerees[origTableId].find(s => s.seat == dernierSeatTableSNG);
+      if (lastSeatObj) lastSeatObj.player = null;
+    }
+  } else {
+    // Logique MTT : vainqueur final, cassage de table / table finale ou rééquilibrage
+    const maxPerTable = getMaxJoueursParTableFromSheet(ss, false);
+    const finalTableSize = getServerFinalTableSize(maxPerTable);
+
+    let tablesActivesIds = [];
+    let totalJoueursActifs = 0;
+
+    Object.keys(state.tablesGenerees).forEach(tId => {
+      const count = (state.tablesGenerees[tId] || []).filter(s => s.player !== null).length;
+      if (count > 0) {
+        tablesActivesIds.push(tId);
+        totalJoueursActifs += count;
+      }
+    });
+
+    if (totalJoueursActifs === 1) {
+      let dernierJoueur = null;
+      let winnerTableId = null;
+      let winnerSeat = null;
+
+      Object.keys(state.tablesGenerees).forEach(tId => {
+        if (dernierJoueur) return;
+        const s = (state.tablesGenerees[tId] || []).find(seat => seat.player !== null);
+        if (s) {
+          dernierJoueur = s.player;
+          winnerTableId = tId;
+          winnerSeat = s;
+        }
+      });
+
+      if (dernierJoueur) {
+        if (state.chronoIsRunning) {
+          state.chronoIsRunning = false;
+          state.chronoEndTime = null;
+        }
+        const dejaClasse = state.joueursEliminesHistorique.some(item => cleanStr(item.joueur) === cleanStr(dernierJoueur));
+        if (!dejaClasse) {
+          state.joueursEliminesHistorique.push({
+            joueur: dernierJoueur,
+            classement: 1,
+            origTableId: String(winnerTableId),
+            origSeat: winnerSeat.seat
+          });
+        }
+        winnerSeat.player = null;
+        updateClassementSheet(ss, tournoiId, dernierJoueur, 1, winnerTableId);
+        winnerMTT = dernierJoueur;
+
+        state.derniereAlerte = `🏆 <b>TOURNOI TERMINÉ !</b><br>Vainqueur : <b>${dernierJoueur}</b>`;
+        pushServerHistory(state, 'info', `🏆 <b>Tournoi terminé !</b> Vainqueur : <b>${dernierJoueur}</b> (#1)`, `mtt_win_${dernierJoueur}`);
+      }
+    } else if (totalJoueursActifs > 1) {
+      const nbTablesNecessaires = (totalJoueursActifs <= finalTableSize) ? 1 : Math.ceil(totalJoueursActifs / maxPerTable);
+
+      if (nbTablesNecessaires < tablesActivesIds.length) {
+        const isFinalTableBreak = (nbTablesNecessaires === 1);
+        const randIndex = Math.floor(Math.random() * tablesActivesIds.length);
+        const tableAFermerId = tablesActivesIds[randIndex];
+        const joueursAFermer = state.tablesGenerees[tableAFermerId].filter(s => s.player !== null).map(s => s.player);
+
+        if (isFinalTableBreak) {
+          const tableFinaleId = tablesActivesIds.find(id => id !== tableAFermerId);
+          if (tableFinaleId && state.tablesGenerees[tableFinaleId].length < finalTableSize) {
+            for (let s = state.tablesGenerees[tableFinaleId].length + 1; s <= finalTableSize; s++) {
+              state.tablesGenerees[tableFinaleId].push({ seat: s, player: null });
+            }
+          }
+        }
+
+        let siegesLibres = [];
+        tablesActivesIds.forEach(tId => {
+          if (tId !== tableAFermerId) {
+            state.tablesGenerees[tId].forEach(s => {
+              if (s.player === null) {
+                siegesLibres.push({ tableId: tId, seat: s.seat });
+              }
+            });
+          }
+        });
+
+        siegesLibres.sort(() => Math.random() - 0.5);
+        const closedTableColored = formatServerTableSpan(state, tableAFermerId);
+
+        let consignes = isFinalTableBreak
+          ? `🏆 <b>TABLE FINALE (${totalJoueursActifs} joueurs) — La ${closedTableColored} casse :</b><br>`
+          : `🚨 <b>La ${closedTableColored} casse :</b><br>`;
+
+        let movesSummary = [];
+        joueursAFermer.forEach((j, idx) => {
+          if (siegesLibres[idx]) {
+            const destination = siegesLibres[idx];
+            const destColored = formatServerTableSpan(state, destination.tableId, ` · Siège ${destination.seat}`);
+            consignes += `• <b>${j}</b> ➔ ${destColored}<br>`;
+            movesSummary.push(`<b>${j}</b> ➔ ${destColored}`);
+
+            state.tablesGenerees[tableAFermerId].find(s => s.player === j).player = null;
+            state.tablesGenerees[destination.tableId].find(s => s.seat === destination.seat).player = j;
+          }
+        });
+
+        state.derniereAlerte = consignes;
+        const histHeader = isFinalTableBreak
+          ? `🏆 <b>Table Finale</b> (la ${closedTableColored} casse) : `
+          : `🚨 <b>La ${closedTableColored} casse</b> : `;
+        pushServerHistory(state, 'move', histHeader + movesSummary.join(', '));
+      } else {
+        let minJoueurs = Infinity, maxJoueurs = -1;
+        let tablePlusPetiteId = null, tablePlusGrandeId = null;
+
+        tablesActivesIds.forEach(tId => {
+          const count = state.tablesGenerees[tId].filter(s => s.player !== null).length;
+          if (count < minJoueurs) { minJoueurs = count; tablePlusPetiteId = tId; }
+          if (count > maxJoueurs) { maxJoueurs = count; tablePlusGrandeId = tId; }
+        });
+
+        if (maxJoueurs - minJoueurs >= 2 && tablePlusGrandeId && tablePlusPetiteId) {
+          const joueursGrandeTable = state.tablesGenerees[tablePlusGrandeId].filter(s => s.player !== null).map(s => s.player);
+          const joueurADeplacer = joueursGrandeTable[Math.floor(Math.random() * joueursGrandeTable.length)];
+          const siegeLibre = state.tablesGenerees[tablePlusPetiteId].find(s => s.player === null);
+          if (siegeLibre) {
+            const dstColored = formatServerTableSpan(state, tablePlusPetiteId, ` · Siège ${siegeLibre.seat}`);
+            state.tablesGenerees[tablePlusGrandeId].find(s => s.player === joueurADeplacer).player = null;
+            siegeLibre.player = joueurADeplacer;
+
+            state.derniereAlerte = `⚠️ <b>Rééquilibrage :</b><br>• <b>${joueurADeplacer}</b> ➔ ${dstColored}`;
+            pushServerHistory(state, 'move', `⚠️ <b>Rééquilibrage</b> : <b>${joueurADeplacer}</b> ➔ ${dstColored}`);
+          }
+        } else {
+          state.derniereAlerte = "Tournoi en cours. Toutes les tables sont parfaitement équilibrées.";
+        }
+      }
+    }
+  }
+
+  const nowEventAt = Date.now();
+  state.eventAt = nowEventAt;
+  state.eventId = 'evt_' + nowEventAt + '_' + Math.random().toString(36).substr(2, 6);
+
+  allStates[tournoiId] = state;
+  sheetState.getRange("A1").setValue(JSON.stringify(allStates));
+  clearClassementCache();
+
+  return {
+    status: "success",
+    serverTime: nowEventAt,
+    eliminatedPlayer: exactPlayerName,
+    classement: classementAttribue,
+    winnerMTT: winnerMTT,
+    state: state
+  };
 }
 
 function verifierEtAjouterJoueur(ss, nomJoueur, listeActuelle) {

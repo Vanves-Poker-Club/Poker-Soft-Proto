@@ -1,9 +1,12 @@
 // File d'attente persistante des requêtes POST en cas d'erreur réseau/script
 const STORAGE_QUEUE_KEY = 'poker_pending_requests_v1';
 const MAX_QUEUE_ATTEMPTS = 8;
+const SAVE_STATE_DEBOUNCE_MS = 600;
 
 let pendingRequests = [];
 let isFlushingQueue = false;
+let saveStateDebounceTimers = {};
+let saveStatePendingPayloads = {};
 
 function loadPendingQueue() {
     try {
@@ -38,9 +41,57 @@ function updateQueueIndicatorUI() {
     }
 }
 
+function scheduleDebouncedSaveState(payload) {
+    if (!payload || !payload.tournoiId) {
+        enqueuePostRequest(payload);
+        return;
+    }
+    const tId = String(payload.tournoiId);
+    saveStatePendingPayloads[tId] = payload;
+
+    if (saveStateDebounceTimers[tId]) {
+        clearTimeout(saveStateDebounceTimers[tId]);
+    }
+
+    saveStateDebounceTimers[tId] = setTimeout(() => {
+        const latest = saveStatePendingPayloads[tId];
+        delete saveStatePendingPayloads[tId];
+        delete saveStateDebounceTimers[tId];
+        if (latest) {
+            enqueuePostRequest(latest);
+        }
+    }, SAVE_STATE_DEBOUNCE_MS);
+}
+
+async function flushDebouncedSaveState() {
+    const keys = Object.keys(saveStatePendingPayloads);
+    if (keys.length === 0) return;
+
+    keys.forEach(tId => {
+        if (saveStateDebounceTimers[tId]) {
+            clearTimeout(saveStateDebounceTimers[tId]);
+            delete saveStateDebounceTimers[tId];
+        }
+        const latest = saveStatePendingPayloads[tId];
+        delete saveStatePendingPayloads[tId];
+        if (latest) {
+            enqueuePostRequest(latest);
+        }
+    });
+
+    await flushPendingQueue();
+}
+
 function enqueuePostRequest(payload, options = {}) {
     const reqId = options.requestId || ('req_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));
     const enrichedPayload = Object.assign({ requestId: reqId }, payload);
+
+    // Si une sauvegarde d'état complète est déjà en attente pour ce même tournoi, on la remplace par la plus récente
+    if (enrichedPayload.action === "saveState" && enrichedPayload.tournoiId) {
+        pendingRequests = pendingRequests.filter(item =>
+            !(item.payload && item.payload.action === "saveState" && String(item.payload.tournoiId) === String(enrichedPayload.tournoiId))
+        );
+    }
 
     pendingRequests.push({
         id: reqId,
@@ -82,10 +133,6 @@ async function flushPendingQueue() {
                 if (json && json.status === "error") {
                     throw new Error(json.message || "Erreur Apps Script");
                 }
-
-                if (item.payload && item.payload.action === "eliminer") {
-                    console.log("Élimination enregistrée avec succès (file synchro)");
-                }
             } catch (err) {
                 if (item.notifyErrorOnce && !item.notified) {
                     item.notified = true;
@@ -97,7 +144,6 @@ async function flushPendingQueue() {
                     continue;
                 }
 
-                // Backoff léger jusqu'à 30s sans bloquer les autres actions
                 const delay = Math.min(30000, 3000 * Math.pow(1.5, Math.min(item.attempts, 6)));
                 item.nextRetryAt = Date.now() + delay;
                 remaining.push(item);

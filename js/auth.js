@@ -1,3 +1,27 @@
+const STORAGE_CLUB_PASSWORD_KEY = 'poker_club_password';
+
+function getStoredClubPassword() {
+    try {
+        return sessionStorage.getItem(STORAGE_CLUB_PASSWORD_KEY) || "";
+    } catch (e) {
+        return "";
+    }
+}
+
+function setStoredClubPassword(pwd) {
+    try {
+        if (pwd) {
+            sessionStorage.setItem(STORAGE_CLUB_PASSWORD_KEY, pwd);
+        } else {
+            sessionStorage.removeItem(STORAGE_CLUB_PASSWORD_KEY);
+        }
+    } catch (e) {}
+}
+
+function clearStoredClubPassword() {
+    setStoredClubPassword("");
+}
+
 function checkMastershipBeforeAction() {
     if (!isMaster) {
         alert("⚠️ Action refusée : Vous devez d'abord vous authentifier en tant que Maître (bouton 👑 Master).");
@@ -16,7 +40,12 @@ function lockLiveInterfaceForSpectator(lock) {
 
     const chronoBox = document.getElementById('master-chrono-controls');
     if (chronoBox) {
-        chronoBox.style.display = showMaster ? 'flex' : 'none';
+        chronoBox.style.display = 'flex';
+    }
+
+    const chronoButtons = document.getElementById('master-chrono-buttons');
+    if (chronoButtons) {
+        chronoButtons.style.display = showMaster ? 'flex' : 'none';
     }
 
     ['btn-prev-level', 'btn-reset', 'btn-chrono', 'btn-next-level'].forEach(id => {
@@ -26,16 +55,23 @@ function lockLiveInterfaceForSpectator(lock) {
 
     const elimReintControls = document.getElementById('master-elim-reint-controls');
     if (elimReintControls) {
-        elimReintControls.style.display = showMaster ? 'flex' : 'none';
+        elimReintControls.style.display = 'flex';
     }
 
-    ['btn-open-elim', 'btn-open-reint'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.style.display = showMaster ? '' : 'none';
-    });
+    const btnElim = document.getElementById('btn-open-elim');
+    if (btnElim) {
+        btnElim.style.display = '';
+        btnElim.innerText = showMaster ? 'Éliminer (X)' : 'Éliminer';
+    }
+
+    const btnReint = document.getElementById('btn-open-reint');
+    if (btnReint) {
+        btnReint.style.display = showMaster ? '' : 'none';
+    }
 
     if (lock && typeof closeActionDropdowns === 'function') {
-        closeActionDropdowns();
+        const wrapReint = document.getElementById('dropdown-reint-wrapper');
+        if (wrapReint) wrapReint.classList.add('hidden');
     }
 }
 
@@ -160,7 +196,14 @@ async function validerLoginMaster() {
     }
 }
 
-function demanderMotDePasseClubAsync() {
+function demanderMotDePasseClubAsync(forcePrompt = false) {
+    if (!forcePrompt) {
+        const cachedPwd = getStoredClubPassword();
+        if (cachedPwd) {
+            return Promise.resolve(cachedPwd);
+        }
+    }
+
     return new Promise((resolve) => {
         const oldModal = document.getElementById('custom-modal-club');
         if (oldModal) oldModal.remove();
@@ -216,8 +259,10 @@ async function soumettreModalClub() {
         const result = await response.json();
 
         if (result.status === "success") {
+            setStoredClubPassword(pwdSaisi);
             fermerModalClub(pwdSaisi);
         } else {
+            clearStoredClubPassword();
             alert("❌ " + (result.message || "Code secret du club incorrect."));
         }
     } catch (err) {

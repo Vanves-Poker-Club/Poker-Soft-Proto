@@ -19,16 +19,21 @@ function closeActionDropdowns() {
 }
 
 function toggleActionDropdown(mode) {
-    if (!checkMastershipBeforeAction()) return;
+    if (mode === 'reint' && !checkMastershipBeforeAction()) return;
 
     const wrapElim = document.getElementById('dropdown-elim-wrapper');
     const wrapReint = document.getElementById('dropdown-reint-wrapper');
     if (!wrapElim || !wrapReint) return;
 
     if (mode === 'elim') {
+        if (!tablesGenerees) {
+            alert("Les tables ne sont pas encore générées pour ce tournoi.");
+            return;
+        }
         const isCurrentlyHidden = wrapElim.classList.contains('hidden');
         closeActionDropdowns();
         if (isCurrentlyHidden) {
+            populateEliminerDropdown();
             const sel = document.getElementById('select-eliminer');
             if (sel) sel.selectedIndex = 0;
             wrapElim.classList.remove('hidden');
@@ -46,11 +51,38 @@ function toggleActionDropdown(mode) {
     }
 }
 
+function populateEliminerDropdown() {
+    const tour = getActiveTournoi();
+    const isSNG = (tour && tour.type === 'SNG');
+    const dejaClassesSet = new Set(joueursEliminesHistorique.map(item => item.joueur));
+
+    let tousJoueursActifs = [];
+    if (tablesGenerees) {
+        for (const seats of Object.values(tablesGenerees)) {
+            seats.forEach(s => {
+                if (s.player) {
+                    if (isSNG && dejaClassesSet.has(s.player)) return;
+                    tousJoueursActifs.push(s.player);
+                }
+            });
+        }
+    }
+
+    const selElim = document.getElementById('select-eliminer');
+    if (selElim) {
+        selElim.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur à éliminer --</option>';
+        tousJoueursActifs.sort((a, b) => a.localeCompare(b)).forEach(j => {
+            selElim.innerHTML += `<option value="${j}">${j}</option>`;
+        });
+    }
+}
+
 function onSelectEliminerChange() {
     const sel = document.getElementById('select-eliminer');
     if (!sel || !sel.value) return;
+    const joueur = sel.value;
     closeActionDropdowns();
-    eliminerJoueur();
+    eliminerJoueur(joueur);
 }
 
 function onSelectReintegrerChange() {
@@ -61,7 +93,6 @@ function onSelectReintegrerChange() {
 }
 
 document.addEventListener('keydown', function(e) {
-    if (!isMaster) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
@@ -71,7 +102,7 @@ document.addEventListener('keydown', function(e) {
     const tabLive = document.getElementById('tab-live');
     if (!tabLive || tabLive.classList.contains('hidden')) return;
 
-    if (e.key === 'x' || e.key === 'X') {
+    if ((e.key === 'x' || e.key === 'X') && isMaster) {
         e.preventDefault();
         toggleActionDropdown('elim');
     } else if (e.key === 'Escape') {
@@ -178,30 +209,7 @@ function initLive() {
 
     recalculerStatistiquesLive();
     renderLiveHistoryUI();
-
-    const tour = getActiveTournoi();
-    const isSNG = (tour && tour.type === 'SNG');
-    const dejaClassesSet = new Set(joueursEliminesHistorique.map(item => item.joueur));
-
-    let tousJoueursActifs = [];
-    if (tablesGenerees) {
-        for (const seats of Object.values(tablesGenerees)) {
-            seats.forEach(s => {
-                if (s.player) {
-                    if (isSNG && dejaClassesSet.has(s.player)) return;
-                    tousJoueursActifs.push(s.player);
-                }
-            });
-        }
-    }
-
-    const selElim = document.getElementById('select-eliminer');
-    if (selElim) {
-        selElim.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur à éliminer --</option>';
-        tousJoueursActifs.sort((a,b) => a.localeCompare(b)).forEach(j => {
-            selElim.innerHTML += `<option value="${j}">${j}</option>`;
-        });
-    }
+    populateEliminerDropdown();
 
     const selReint = document.getElementById('select-reintegrer');
     if (selReint) {
@@ -214,7 +222,7 @@ function initLive() {
         }
     }
 
-    if (tablesGenerees) {
+    if (tablesGenerees && isMaster) {
         verifierEtReequilibrer();
     }
     updateChronoUI();
@@ -234,7 +242,7 @@ function marquerAlerteCompris() {
 }
 
 function verifierEtReequilibrer() {
-    if (!tablesGenerees) return;
+    if (!tablesGenerees || !isMaster) return;
 
     const tour = getActiveTournoi();
     const isSNG = (tour && tour.type === 'SNG');
@@ -253,7 +261,7 @@ function verifierEtReequilibrer() {
             if (actifsTable.length === 1) {
                 let dernierTable = actifsTable[0].player;
                 let dejaEnregistre = joueursEliminesHistorique.some(item => item.joueur === dernierTable);
-                if (!dejaEnregistre && isMaster) {
+                if (!dejaEnregistre) {
                     const seatWinner = seats.find(s => s.player === dernierTable);
                     const validTableNum = String(tId);
                     joueursEliminesHistorique.push({
@@ -270,21 +278,10 @@ function verifierEtReequilibrer() {
                         `🏆 Vainqueur ${formatTableSpan(validTableNum)} : <b>${dernierTable}</b> (#1)`,
                         `sng_win_${validTableNum}_${dernierTable}`
                     );
-
-                    if (scriptUrl && activeTournoiId) {
-                        enqueuePostRequest({
-                            tournoiId: activeTournoiId,
-                            joueur: dernierTable,
-                            action: "eliminer",
-                            masterToken: masterToken,
-                            classement: 1,
-                            tableNum: validTableNum
-                        }, { notifyErrorOnce: true });
-                    }
                 }
             }
         }
-        if (changedSNG && isMaster) {
+        if (changedSNG) {
             renderTablesUI();
             saveGameStateToSheet();
         }
@@ -321,7 +318,7 @@ function verifierEtReequilibrer() {
             }
         }
 
-        if (dernierJoueur && isMaster) {
+        if (dernierJoueur) {
             if (chronoIsRunning) toggleChrono();
 
             const dejaClasse = joueursEliminesHistorique.some(item => item.joueur === dernierJoueur);
@@ -350,21 +347,7 @@ function verifierEtReequilibrer() {
             }
 
             addLiveHistoryEntry('info', `🏆 <b>Tournoi terminé !</b> Vainqueur : <b>${dernierJoueur}</b> (#1)`, `mtt_win_${dernierJoueur}`);
-
-            if (scriptUrl && activeTournoiId) {
-                enqueuePostRequest({
-                    tournoiId: activeTournoiId,
-                    joueur: dernierJoueur,
-                    action: "eliminer",
-                    masterToken: masterToken,
-                    classement: 1,
-                    tableNum: String(winnerTableId)
-                });
-                saveGameStateToSheet();
-                setTimeout(() => {
-                    loadDataFromSheet();
-                }, 2000);
-            }
+            saveGameStateToSheet();
 
             alert(`🏆 TOURNOI TERMINÉ !
 
@@ -428,9 +411,7 @@ Le classement général va être mis à jour.`);
             }
         });
 
-        if (isMaster) {
-            consignes += `<div style="margin-top:0.75rem;"><button onclick="marquerAlerteCompris()" style="background:#d97706; color:white; padding:0.35rem 0.75rem; border-radius:0.25rem; font-size:0.875rem; width:auto; margin:0;">Compris</button></div>`;
-        }
+        consignes += `<div style="margin-top:0.75rem;"><button onclick="marquerAlerteCompris()" style="background:#d97706; color:white; padding:0.35rem 0.75rem; border-radius:0.25rem; font-size:0.875rem; width:auto; margin:0;">Compris</button></div>`;
 
         alerteIgnoree = false;
         alertBox.innerHTML = consignes;
@@ -442,7 +423,7 @@ Le classement général va être mis à jour.`);
         addLiveHistoryEntry('move', histHeader + movesSummary.join(', '));
 
         renderTablesUI();
-        if (isMaster) saveGameStateToSheet();
+        saveGameStateToSheet();
         return;
     }
 
@@ -466,9 +447,7 @@ Le classement général va être mis à jour.`);
 
         let consignes = `⚠️ <b>Rééquilibrage :</b><br>`;
         consignes += `• <b>${joueurADeplacer}</b> ➔ ${dstColored}`;
-        if (isMaster) {
-            consignes += `<div style="margin-top:0.75rem;"><button onclick="marquerAlerteCompris()" style="background:#d97706; color:white; padding:0.35rem 0.75rem; border-radius:0.25rem; font-size:0.875rem; width:auto; margin:0;">Compris</button></div>`;
-        }
+        consignes += `<div style="margin-top:0.75rem;"><button onclick="marquerAlerteCompris()" style="background:#d97706; color:white; padding:0.35rem 0.75rem; border-radius:0.25rem; font-size:0.875rem; width:auto; margin:0;">Compris</button></div>`;
 
         tablesGenerees[tablePlusGrandeId].find(s => s.player === joueurADeplacer).player = null;
         siegeLibre.player = joueurADeplacer;
@@ -480,7 +459,7 @@ Le classement général va être mis à jour.`);
         addLiveHistoryEntry('move', `⚠️ <b>Rééquilibrage</b> : <b>${joueurADeplacer}</b> ➔ ${dstColored}`);
 
         renderTablesUI();
-        if (isMaster) saveGameStateToSheet();
+        saveGameStateToSheet();
         return;
     }
 
@@ -747,7 +726,7 @@ function promptNextLevel() {
 
 function promptPrevLevel() {
     if (!checkMastershipBeforeAction()) return;
-    const choix = prompt("Retour en arrière (Niveau -) :\n\n1. Conserver le compte à rebours actuel\n2. Remettre le chrono à zéro\n3. Annuler\n\nTapez 1, 2 ou 3 :", "2");
+    const choix = prompt("Retour en arrière (Niveau -) :\n\n1. Conserver le compte à rebours actuel\n2. Remettre le chrono à zéro (pour le nouveau niveau)\n3. Annuler\n\nTapez 1, 2 ou 3 :", "2");
     if (choix === "1") changeLevelBy(-1, false);
     else if (choix === "2") changeLevelBy(-1, true);
 }
@@ -773,9 +752,9 @@ function changeLevelBy(delta, resetTime) {
     }
 }
 
-function eliminerJoueur() {
-    if (!checkMastershipBeforeAction()) return;
-    const joueur = document.getElementById('select-eliminer').value;
+async function eliminerJoueur(joueurParam) {
+    const selElim = document.getElementById('select-eliminer');
+    const joueur = joueurParam || (selElim ? selElim.value : '');
     if (!joueur) return;
 
     if (joueursEliminesHistorique.some(item => item.joueur === joueur)) {
@@ -783,110 +762,85 @@ function eliminerJoueur() {
         return;
     }
 
-    if (!confirm(`Confirmez-vous l'élimination définitive de ${joueur} ?`)) return;
-
-    const tour = getActiveTournoi();
-    const isSNG = (tour && tour.type === 'SNG');
-
-    let restantsCount = 0;
-    let origTableId = null, origSeat = null;
-
-    if (tablesGenerees) {
-        for (const [tId, seats] of Object.entries(tablesGenerees)) {
-            seats.forEach(s => {
-                if (s.player) {
-                    restantsCount++;
-                    if (s.player === joueur) {
-                        origTableId = String(tId);
-                        origSeat = s.seat;
-                    }
-                }
-            });
-        }
+    let clubPassword = "";
+    if (!isMaster) {
+        clubPassword = await demanderMotDePasseClubAsync();
+        if (!clubPassword) return;
     }
 
-    let classementAttribue = Math.max(1, restantsCount);
-    let dernierJoueurTableSNG = null;
-    let dernierSeatTableSNG = null;
+    if (!confirm(`Confirmez-vous l'élimination définitive de ${joueur} ?`)) return;
 
-    if (isSNG) {
-        if (!origTableId && tablesGenerees) {
-            for (const [tId, seats] of Object.entries(tablesGenerees)) {
-                if (seats.some(s => s.player === joueur)) {
-                    origTableId = String(tId);
-                    break;
-                }
-            }
+    if (!scriptUrl || !activeTournoiId) return;
+
+    if (isMaster && typeof flushDebouncedSaveState === 'function') {
+        await flushDebouncedSaveState();
+    }
+
+    const btnElim = document.getElementById('btn-open-elim');
+    const prevLabel = btnElim ? btnElim.innerText : '';
+    if (btnElim) {
+        btnElim.disabled = true;
+        btnElim.innerText = '⏳ Enregistrement...';
+    }
+
+    try {
+        const res = await fetch(scriptUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+                tournoiId: activeTournoiId,
+                joueur: joueur,
+                action: "eliminer",
+                clubPassword: clubPassword || null,
+                masterToken: isMaster ? masterToken : null
+            })
+        });
+
+        if (!res.ok) {
+            throw new Error("Réponse HTTP " + res.status);
         }
-        if (!origTableId) {
-            alert("❌ Impossible d'identifier la table du joueur en SNG (table manquante). Élimination annulée.");
+
+        const text = await res.text();
+        let json;
+        try {
+            json = JSON.parse(text);
+        } catch (parseErr) {
+            throw new Error("Réponse serveur invalide : " + text.slice(0, 120));
+        }
+
+        if (json.status === "error") {
+            if (json.code === "INVALID_CLUB_PASSWORD" && typeof clearStoredClubPassword === 'function') {
+                clearStoredClubPassword();
+            }
+            alert("❌ " + (json.message || "Erreur lors de l'élimination."));
             return;
         }
 
-        const tableSeats = tablesGenerees[origTableId] || [];
-        const autresActifs = tableSeats.filter(s => s.player !== null && s.player !== joueur);
-        classementAttribue = autresActifs.length + 1;
-
-        if (autresActifs.length === 1) {
-            dernierJoueurTableSNG = autresActifs[0].player;
-            dernierSeatTableSNG = autresActifs[0].seat;
+        if (json.state && typeof applyAuthoritativeTournamentState === 'function') {
+            applyAuthoritativeTournamentState(activeTournoiId, json.state, json.serverTime);
+        } else if (typeof syncFromServerNow === 'function') {
+            syncFromServerNow();
         }
-    }
 
-    joueursEliminesHistorique.push({ joueur, classement: classementAttribue, origTableId, origSeat });
-
-    if (tablesGenerees && origTableId && tablesGenerees[origTableId]) {
-        const seatObj = tablesGenerees[origTableId].find(s => s.seat == origSeat);
-        if (seatObj) seatObj.player = null;
-    }
-
-    const tableSuffix = origTableId ? ` (${formatTableSpan(origTableId)})` : '';
-    addLiveHistoryEntry('elim', `❌ Élimination : <b>${joueur}</b> · Place <b>#${classementAttribue}</b>${tableSuffix}`);
-
-    if (isSNG && dernierJoueurTableSNG) {
-        const dejaPremier = joueursEliminesHistorique.some(item => item.joueur === dernierJoueurTableSNG);
-        if (!dejaPremier) {
-            joueursEliminesHistorique.push({
-                joueur: dernierJoueurTableSNG,
-                classement: 1,
-                origTableId: origTableId,
-                origSeat: dernierSeatTableSNG
-            });
-            addLiveHistoryEntry(
-                'info',
-                `🏆 Vainqueur ${formatTableSpan(origTableId)} : <b>${dernierJoueurTableSNG}</b> (#1)`,
-                `sng_win_${origTableId}_${dernierJoueurTableSNG}`
-            );
+        if (json.status === "already_eliminated") {
+            alert(`ℹ️ ${json.message || (joueur + " a déjà été éliminé entre-temps.")}`);
+            return;
         }
-        const lastSeatObj = tablesGenerees[origTableId].find(s => s.seat == dernierSeatTableSNG);
-        if (lastSeatObj) lastSeatObj.player = null;
-    }
 
-    renderTablesUI();
-    initLive();
-    saveGameStateToSheet();
-
-    if (scriptUrl && activeTournoiId) {
-        const elimPayload = {
-            tournoiId: activeTournoiId,
-            joueur,
-            action: "eliminer",
-            masterToken: masterToken,
-            classement: classementAttribue
-        };
-        if (origTableId) elimPayload.tableNum = origTableId;
-
-        enqueuePostRequest(elimPayload, { notifyErrorOnce: true });
-
-        if (isSNG && dernierJoueurTableSNG && origTableId) {
-            enqueuePostRequest({
-                tournoiId: activeTournoiId,
-                joueur: dernierJoueurTableSNG,
-                action: "eliminer",
-                masterToken: masterToken,
-                classement: 1,
-                tableNum: origTableId
-            }, { notifyErrorOnce: true });
+        if (json.winnerMTT) {
+            appData.tournoisTermines[activeTournoiId] = json.winnerMTT;
+            checkTournoiLockStatus();
+            alert(`🏆 TOURNOI TERMINÉ !\n\nVainqueur : ${json.winnerMTT}.\nLe classement général va être mis à jour.`);
+            switchTab('classement');
+            setTimeout(() => loadDataFromSheet(), 1500);
+        }
+    } catch (err) {
+        console.error("Erreur lors de l'élimination serveur :", err);
+        alert("⚠️ Impossible d'enregistrer l'élimination côté serveur (" + err.message + ").");
+    } finally {
+        if (btnElim) {
+            btnElim.disabled = false;
+            btnElim.innerText = prevLabel || (isMaster ? 'Éliminer (X)' : 'Éliminer');
         }
     }
 }
