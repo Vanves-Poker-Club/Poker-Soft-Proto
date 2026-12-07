@@ -706,13 +706,30 @@ function resetChrono() {
     liveActionHistory = [];
     tablesGenerees = null;
     tablesMeta = {};
+    totalJoueursInitial = 0;
+    alerteIgnoree = false;
+    lastEventId = null;
+    lastEventAt = 0;
+
+    if (appData.allStates && activeTournoiId) {
+        delete appData.allStates[activeTournoiId];
+    }
+
+    const alertBox = document.getElementById('live-alertes');
+    if (alertBox) {
+        alertBox.innerHTML = "Tournoi en cours. Toutes les tables sont équilibrées.";
+        alertBox.className = "alert live-consignes-box";
+    }
+
     renderTablesUI();
     renderLiveHistoryUI();
     checkTournoiLockStatus();
     initLive();
-    saveGameStateToSheet();
 
     if (scriptUrl && activeTournoiId) {
+        if (typeof cancelDebouncedSaveState === 'function') {
+            cancelDebouncedSaveState(activeTournoiId);
+        }
         enqueuePostRequest({ tournoiId: activeTournoiId, action: "resetTournament", masterToken: masterToken });
     }
 }

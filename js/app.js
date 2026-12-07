@@ -233,7 +233,6 @@ function applyServerPayload(data) {
             if (!isMaster) {
                 syncRemoteLiveState(remoteState);
             } else {
-                // Si une élimination spectateur plus récente que le dernier événement local du Master a eu lieu, on l'applique
                 const remoteAt = Number(remoteState.eventAt) || 0;
                 if (remoteAt > lastEventAt && pendingRequests.length === 0) {
                     applyAuthoritativeTournamentState(activeTournoiId, remoteState, data.serverTime);
@@ -244,13 +243,19 @@ function applyServerPayload(data) {
                 }
             }
         } else {
-            lastEventId = null;
-            lastEventAt = 0;
-            tablesGenerees = null;
-            tablesMeta = {};
-            liveActionHistory = [];
-            renderTablesUI();
-            renderLiveHistoryUI();
+            if (lastEventAt > 0 || tablesGenerees !== null || joueursEliminesHistorique.length > 0 || chronoIsRunning) {
+                resetLocalState();
+                const alertBox = document.getElementById('live-alertes');
+                if (alertBox) {
+                    alertBox.innerHTML = "Tournoi en cours. Toutes les tables sont équilibrées.";
+                    alertBox.className = "alert live-consignes-box";
+                }
+                recalculerStatistiquesLive();
+                populateEliminerDropdown();
+                if (!document.getElementById('tab-classement').classList.contains('hidden')) {
+                    renderClassementUI();
+                }
+            }
         }
     }
 }

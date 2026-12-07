@@ -82,11 +82,23 @@ async function flushDebouncedSaveState() {
     await flushPendingQueue();
 }
 
+function cancelDebouncedSaveState(tournoiId) {
+    const tId = String(tournoiId);
+    if (saveStateDebounceTimers[tId]) {
+        clearTimeout(saveStateDebounceTimers[tId]);
+        delete saveStateDebounceTimers[tId];
+    }
+    delete saveStatePendingPayloads[tId];
+    pendingRequests = pendingRequests.filter(item =>
+        !(item.payload && item.payload.action === "saveState" && String(item.payload.tournoiId) === tId)
+    );
+    persistPendingQueue();
+}
+
 function enqueuePostRequest(payload, options = {}) {
     const reqId = options.requestId || ('req_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));
     const enrichedPayload = Object.assign({ requestId: reqId }, payload);
 
-    // Si une sauvegarde d'état complète est déjà en attente pour ce même tournoi, on la remplace par la plus récente
     if (enrichedPayload.action === "saveState" && enrichedPayload.tournoiId) {
         pendingRequests = pendingRequests.filter(item =>
             !(item.payload && item.payload.action === "saveState" && String(item.payload.tournoiId) === String(enrichedPayload.tournoiId))
