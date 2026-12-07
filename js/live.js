@@ -7,6 +7,7 @@ const TABLE_ALERT_SOUND = 'assets/alert.mp3';
 let eliminationSoundIndex = 0;
 let lastSeenEliminationAt = 0;
 let lastSeenTableAlertAt = 0;
+let isAppBootstrapped = false;
 
 function formatHeureAction(dateObj = new Date()) {
     const h = dateObj.getHours().toString().padStart(2, '0');
@@ -198,7 +199,10 @@ function jouerBipChangementNiveau() {
     try {
         const audio = new Audio('assets/bip.wav');
         audio.volume = 1;
-        audio.play().catch(e => console.log("Lecture audio bloquée (interaction requise) :", e));
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(e => console.warn("Lecture audio bloquée (interaction requise) :", e));
+        }
     } catch (e) {}
 }
 
@@ -211,7 +215,10 @@ function jouerSonElimination() {
 
         const audio = new Audio(soundPath);
         audio.volume = 1;
-        audio.play().catch(e => console.log("Lecture son élimination bloquée (interaction requise) :", e));
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(e => console.warn("Lecture son élimination bloquée (interaction requise) :", e));
+        }
     } catch (e) {}
 }
 
@@ -219,7 +226,10 @@ function jouerSonAlerteTable() {
     try {
         const audio = new Audio(encodeURI(TABLE_ALERT_SOUND));
         audio.volume = 1;
-        audio.play().catch(e => console.log("Lecture son alerte table bloquée (interaction requise) :", e));
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(e => console.warn("Lecture son alerte table bloquée (interaction requise) :", e));
+        }
     } catch (e) {}
 }
 
@@ -238,9 +248,9 @@ function handleRemoteEliminationSound(state, options = {}) {
     const elimAt = Number(state.lastEliminationAt) || 0;
     const alertAt = Number(state.lastTableAlertAt) || 0;
 
-    if (lastSeenEliminationAt === 0 && lastSeenTableAlertAt === 0) {
-        if (elimAt > 0) lastSeenEliminationAt = elimAt;
-        if (alertAt > 0) lastSeenTableAlertAt = alertAt;
+    if (!isAppBootstrapped) {
+        if (elimAt > 0) lastSeenEliminationAt = Math.max(lastSeenEliminationAt, elimAt);
+        if (alertAt > 0) lastSeenTableAlertAt = Math.max(lastSeenTableAlertAt, alertAt);
         return;
     }
 
@@ -923,8 +933,13 @@ async function eliminerJoueur(joueurParam) {
             Number(json.state.lastTableAlertAt) >= Number(json.state.lastEliminationAt || 0)
         );
 
-        if (json.state && typeof applyAuthoritativeTournamentState === 'function') {
-            applyAuthoritativeTournamentState(activeTournoiId, json.state, json.serverTime, { playEliminationSound: false });
+        if (json.state) {
+            syncEliminationCursorsWithoutSound(json.state);
+            if (typeof applyAuthoritativeTournamentState === 'function') {
+                applyAuthoritativeTournamentState(activeTournoiId, json.state, json.serverTime, { playEliminationSound: false });
+            } else if (typeof syncFromServerNow === 'function') {
+                syncFromServerNow();
+            }
         } else if (typeof syncFromServerNow === 'function') {
             syncFromServerNow();
         }

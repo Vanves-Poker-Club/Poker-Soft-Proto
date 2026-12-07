@@ -467,6 +467,7 @@ function loadDataFromSheet() {
             }
 
             document.getElementById('global-loader').style.display = 'none';
+            isAppBootstrapped = true;
             startGlobalSync();
         })
         .catch(err => {
