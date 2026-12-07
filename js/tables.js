@@ -63,12 +63,17 @@ function updateTableColor(tId, newColor, presetLabel) {
 function syncSurnombreControlsUI() {
     const container = document.getElementById('master-surnombre-container');
     const chk = document.getElementById('chk-allow-surnombre');
+    const btnGenerer = document.getElementById('btn-generer-tables');
+
     if (chk) {
         chk.checked = !!autoriserSurnombre;
     }
     if (container) {
         const visible = !!(isMaster && tablesGenerees === null);
         container.style.display = visible ? 'flex' : 'none';
+    }
+    if (btnGenerer) {
+        btnGenerer.style.display = isMaster ? '' : 'none';
     }
 }
 
@@ -136,7 +141,6 @@ function construireTablesAvecSurnombre(listeJoueurs, maxPerTable, finalTableSize
 
     const capMaxSurnombre = isSNG ? (maxPerTable + 1) : Math.max(maxPerTable + 1, finalTableSize);
 
-    // On cherche le plus petit nombre de tables permettant de répartir tous les joueurs sans dépasser capMaxSurnombre
     let nbTablesSurnombre = Math.ceil(totalJoueurs / capMaxSurnombre);
     if (nbTablesSurnombre >= sansSurnombre.nbTables) {
         return sansSurnombre;
@@ -145,7 +149,6 @@ function construireTablesAvecSurnombre(listeJoueurs, maxPerTable, finalTableSize
     const capacitesParTable = Array(nbTablesSurnombre).fill(maxPerTable);
     let resteAPlacer = totalJoueurs - (nbTablesSurnombre * maxPerTable);
 
-    // On répartit l'excédent équitablement sur les tables (1 joueur en surnombre par table d'abord)
     let idxTable = 0;
     while (resteAPlacer > 0) {
         if (capacitesParTable[idxTable] < capMaxSurnombre) {
@@ -156,7 +159,6 @@ function construireTablesAvecSurnombre(listeJoueurs, maxPerTable, finalTableSize
         if (capacitesParTable.every(c => c >= capMaxSurnombre)) break;
     }
 
-    // S'il reste encore des joueurs (ex. cas extrême), on étend une table
     while (resteAPlacer > 0) {
         capacitesParTable[0]++;
         resteAPlacer--;
@@ -164,7 +166,6 @@ function construireTablesAvecSurnombre(listeJoueurs, maxPerTable, finalTableSize
 
     const joueursEnSurnombre = capacitesParTable.reduce((acc, cap) => acc + Math.max(0, cap - maxPerTable), 0);
 
-    // Règle : si le nombre de joueurs en surnombre >= nombre de sièges vides sans surnombre, on garde sans surnombre
     if (joueursEnSurnombre >= sansSurnombre.siegesVides) {
         return sansSurnombre;
     }
