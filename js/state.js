@@ -52,6 +52,7 @@ let totalJoueursInitial = 0;
 let joueursEliminesHistorique = [];
 let liveActionHistory = []; // [{ id, time, type, html }]
 let bloquerLastMinute = false;
+let autoriserSurnombre = true;
 let alerteIgnoree = false;
 let lastLocalInscriptionTime = 0;
 let isDraggingClassement = false;

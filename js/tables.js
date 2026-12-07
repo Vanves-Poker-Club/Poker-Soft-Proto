@@ -60,35 +60,172 @@ function updateTableColor(tId, newColor, presetLabel) {
     saveGameStateToSheet();
 }
 
-function repartirTablesRecalculees(listeJoueurs) {
-    const tour = getActiveTournoi();
-    const maxPerTable = (tour && tour.type === 'SNG') ? (appData.maxJoueursParTableSNG || appData.maxJoueursParTable || 6) : (appData.maxJoueursParTable || 6);
-    const finalTableSize = getFinalTableSize(maxPerTable);
-    listeJoueurs.sort(() => Math.random() - 0.5);
+function syncSurnombreControlsUI() {
+    const container = document.getElementById('master-surnombre-container');
+    const chk = document.getElementById('chk-allow-surnombre');
+    if (chk) {
+        chk.checked = !!autoriserSurnombre;
+    }
+    if (container) {
+        const visible = !!(isMaster && tablesGenerees === null);
+        container.style.display = visible ? 'flex' : 'none';
+    }
+}
 
-    const nbTables = (listeJoueurs.length <= finalTableSize) ? 1 : Math.ceil(listeJoueurs.length / maxPerTable);
-    const seatsPerTable = (nbTables === 1 && listeJoueurs.length > maxPerTable) ? finalTableSize : maxPerTable;
+function onToggleAllowSurnombre(checkbox) {
+    if (!checkMastershipBeforeAction()) {
+        checkbox.checked = !checkbox.checked;
+        return;
+    }
+    autoriserSurnombre = !!checkbox.checked;
+}
+
+function construireTablesSansSurnombre(listeJoueurs, maxPerTable, finalTableSize, isSNG) {
+    const totalJoueurs = listeJoueurs.length;
+    const isDirectFinalTable = (!isSNG && totalJoueurs <= finalTableSize && totalJoueurs > maxPerTable);
+    const nbTables = isDirectFinalTable ? 1 : Math.max(1, Math.ceil(totalJoueurs / maxPerTable));
+    const seatsCount = isDirectFinalTable ? finalTableSize : maxPerTable;
 
     let tables = {};
-    tablesMeta = {};
     for (let t = 1; t <= nbTables; t++) {
         tables[t] = [];
-        tablesMeta[t] = getDefaultTableMeta(t);
-        for (let s = 1; s <= seatsPerTable; s++) {
+        for (let s = 1; s <= seatsCount; s++) {
             tables[t].push({ seat: s, player: null });
         }
     }
 
-    let tIdx = 1, sIdx = 0;
-    listeJoueurs.forEach(j => {
-        while (tables[tIdx][sIdx].player !== null) {
-            tIdx++;
-            if (tIdx > nbTables) { tIdx = 1; sIdx++; }
+    let currentTable = 1;
+    let currentSeatOffset = 0;
+    listeJoueurs.forEach(p => {
+        while (tables[currentTable][currentSeatOffset].player !== null) {
+            currentTable++;
+            if (currentTable > nbTables) {
+                currentTable = 1;
+                currentSeatOffset++;
+            }
         }
-        tables[tIdx][sIdx].player = j;
-        tIdx++;
-        if (tIdx > nbTables) { tIdx = 1; sIdx++; }
+        tables[currentTable][currentSeatOffset].player = p;
+        currentTable++;
+        if (currentTable > nbTables) {
+            currentTable = 1;
+            currentSeatOffset++;
+        }
     });
+
+    const totalSieges = nbTables * seatsCount;
+    const siegesVides = Math.max(0, totalSieges - totalJoueurs);
+
+    return {
+        tables,
+        nbTables,
+        seatsCount,
+        isDirectFinalTable,
+        siegesVides,
+        joueursEnSurnombre: 0,
+        usedSurnombre: false
+    };
+}
+
+function construireTablesAvecSurnombre(listeJoueurs, maxPerTable, finalTableSize, isSNG) {
+    const totalJoueurs = listeJoueurs.length;
+    const sansSurnombre = construireTablesSansSurnombre(listeJoueurs, maxPerTable, finalTableSize, isSNG);
+
+    if (totalJoueurs <= maxPerTable || sansSurnombre.isDirectFinalTable) {
+        return sansSurnombre;
+    }
+
+    const capMaxSurnombre = isSNG ? (maxPerTable + 1) : Math.max(maxPerTable + 1, finalTableSize);
+
+    // On cherche le plus petit nombre de tables permettant de répartir tous les joueurs sans dépasser capMaxSurnombre
+    let nbTablesSurnombre = Math.ceil(totalJoueurs / capMaxSurnombre);
+    if (nbTablesSurnombre >= sansSurnombre.nbTables) {
+        return sansSurnombre;
+    }
+
+    const capacitesParTable = Array(nbTablesSurnombre).fill(maxPerTable);
+    let resteAPlacer = totalJoueurs - (nbTablesSurnombre * maxPerTable);
+
+    // On répartit l'excédent équitablement sur les tables (1 joueur en surnombre par table d'abord)
+    let idxTable = 0;
+    while (resteAPlacer > 0) {
+        if (capacitesParTable[idxTable] < capMaxSurnombre) {
+            capacitesParTable[idxTable]++;
+            resteAPlacer--;
+        }
+        idxTable = (idxTable + 1) % nbTablesSurnombre;
+        if (capacitesParTable.every(c => c >= capMaxSurnombre)) break;
+    }
+
+    // S'il reste encore des joueurs (ex. cas extrême), on étend une table
+    while (resteAPlacer > 0) {
+        capacitesParTable[0]++;
+        resteAPlacer--;
+    }
+
+    const joueursEnSurnombre = capacitesParTable.reduce((acc, cap) => acc + Math.max(0, cap - maxPerTable), 0);
+
+    // Règle : si le nombre de joueurs en surnombre >= nombre de sièges vides sans surnombre, on garde sans surnombre
+    if (joueursEnSurnombre >= sansSurnombre.siegesVides) {
+        return sansSurnombre;
+    }
+
+    let tables = {};
+    for (let t = 1; t <= nbTablesSurnombre; t++) {
+        tables[t] = [];
+        const seatsForThisTable = capacitesParTable[t - 1];
+        for (let s = 1; s <= seatsForThisTable; s++) {
+            tables[t].push({ seat: s, player: null });
+        }
+    }
+
+    let currentTable = 1;
+    let currentSeatOffset = 0;
+    listeJoueurs.forEach(p => {
+        while (
+            currentSeatOffset >= tables[currentTable].length ||
+            tables[currentTable][currentSeatOffset].player !== null
+        ) {
+            currentTable++;
+            if (currentTable > nbTablesSurnombre) {
+                currentTable = 1;
+                currentSeatOffset++;
+            }
+        }
+        tables[currentTable][currentSeatOffset].player = p;
+        currentTable++;
+        if (currentTable > nbTablesSurnombre) {
+            currentTable = 1;
+            currentSeatOffset++;
+        }
+    });
+
+    return {
+        tables,
+        nbTables: nbTablesSurnombre,
+        seatsCount: Math.max(...capacitesParTable),
+        isDirectFinalTable: false,
+        siegesVides: 0,
+        joueursEnSurnombre,
+        usedSurnombre: joueursEnSurnombre > 0
+    };
+}
+
+function repartirTablesRecalculees(listeJoueurs) {
+    const tour = getActiveTournoi();
+    const isSNG = (tour && tour.type === 'SNG');
+    const maxPerTable = isSNG ? (appData.maxJoueursParTableSNG || appData.maxJoueursParTable || 6) : (appData.maxJoueursParTable || 6);
+    const finalTableSize = isSNG ? maxPerTable : getFinalTableSize(maxPerTable);
+    listeJoueurs.sort(() => Math.random() - 0.5);
+
+    const plan = autoriserSurnombre
+        ? construireTablesAvecSurnombre(listeJoueurs, maxPerTable, finalTableSize, isSNG)
+        : construireTablesSansSurnombre(listeJoueurs, maxPerTable, finalTableSize, isSNG);
+
+    const tables = plan.tables;
+    tablesMeta = {};
+    for (let t = 1; t <= plan.nbTables; t++) {
+        tablesMeta[t] = getDefaultTableMeta(t);
+    }
 
     for (const tId of Object.keys(tables)) {
         let joueursTable = tables[tId].map(s => s.player).filter(p => p !== null);
@@ -123,53 +260,23 @@ function genererTables() {
     presents.sort(() => Math.random() - 0.5);
     absents.sort(() => Math.random() - 0.5);
 
+    const joueursOrdonnes = [...presents, ...absents];
     const totalJoueurs = inscritsNoms.length;
     totalJoueursInitial = totalJoueurs;
 
-    const isDirectFinalTable = (!isSNG && totalJoueurs <= finalTableSize && totalJoueurs > maxPerTable);
-    const nbTables = isDirectFinalTable ? 1 : Math.ceil(totalJoueurs / maxPerTable);
-    const seatsCount = isDirectFinalTable ? finalTableSize : maxPerTable;
+    const plan = autoriserSurnombre
+        ? construireTablesAvecSurnombre(joueursOrdonnes, maxPerTable, finalTableSize, isSNG)
+        : construireTablesSansSurnombre(joueursOrdonnes, maxPerTable, finalTableSize, isSNG);
 
-    let tables = {};
+    const nbTables = plan.nbTables;
+    const seatsCount = plan.seatsCount;
+    const isDirectFinalTable = plan.isDirectFinalTable;
+
+    let tables = plan.tables;
     tablesMeta = {};
     for (let t = 1; t <= nbTables; t++) {
-        tables[t] = [];
         tablesMeta[t] = getDefaultTableMeta(t);
-        for (let s = 1; s <= seatsCount; s++) {
-            tables[t].push({ seat: s, player: null });
-        }
     }
-
-    let currentTable = 1;
-    let currentSeatOffset = 0;
-
-    presents.forEach(p => {
-        while (tables[currentTable][currentSeatOffset].player !== null) {
-            currentTable++;
-            if (currentTable > nbTables) {
-                currentTable = 1;
-                currentSeatOffset++;
-            }
-        }
-        tables[currentTable][currentSeatOffset].player = p;
-        currentTable++;
-        if (currentTable > nbTables) {
-            currentTable = 1;
-            currentSeatOffset++;
-        }
-    });
-
-    absents.forEach(a => {
-        let placed = false;
-        for (let s = 0; s < seatsCount && !placed; s++) {
-            for (let t = 1; t <= nbTables && !placed; t++) {
-                if (tables[t][s].player === null) {
-                    tables[t][s].player = a;
-                    placed = true;
-                }
-            }
-        }
-    });
 
     for (const tId of Object.keys(tables)) {
         let joueursTable = tables[tId].map(s => s.player).filter(p => p !== null);
@@ -182,16 +289,29 @@ function genererTables() {
     tablesGenerees = tables;
     joueursEliminesHistorique = [];
     liveActionHistory = [];
-    addLiveHistoryEntry('info', `🎲 Tables générées (${nbTables} table(s) pour ${totalJoueurs} joueur(s))`);
+
+    const surnombreInfo = plan.usedSurnombre ? ` · surnombre activé (${plan.joueursEnSurnombre} joueur(s))` : '';
+    addLiveHistoryEntry('info', `🎲 Tables générées (${nbTables} table(s) pour ${totalJoueurs} joueur(s)${surnombreInfo})`);
     renderTablesUI();
-    document.getElementById('table-status-msg').innerText = isDirectFinalTable 
-        ? `Table Finale directe générée (${totalJoueurs} joueurs réunis sur 1 table de ${seatsCount}).`
-        : `Tables générées avec succès (${nbTables} tables réparties pour ${totalJoueurs} inscrits).`;
+
+    const statusEl = document.getElementById('table-status-msg');
+    if (statusEl) {
+        if (isDirectFinalTable) {
+            statusEl.innerText = `Table Finale directe générée (${totalJoueurs} joueurs réunis sur 1 table de ${seatsCount}).`;
+        } else if (plan.usedSurnombre) {
+            statusEl.innerText = `Tables générées avec surnombre (${nbTables} tables pour ${totalJoueurs} inscrits, ${plan.joueursEnSurnombre} joueur(s) au-delà de ${maxPerTable}).`;
+        } else {
+            statusEl.innerText = `Tables générées avec succès (${nbTables} tables réparties pour ${totalJoueurs} inscrits).`;
+        }
+    }
+
     checkTournoiLockStatus();
     saveGameStateToSheet();
 }
 
 function renderTablesUI() {
+    syncSurnombreControlsUI();
+
     const container = document.getElementById('poker-tables-container');
     container.innerHTML = '';
 

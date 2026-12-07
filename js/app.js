@@ -366,8 +366,11 @@ function resetLocalState() {
     joueursEliminesHistorique = [];
     liveActionHistory = [];
     bloquerLastMinute = false;
-    const chk = document.getElementById('chk-block-last-minute');
-    if (chk) chk.checked = false;
+    const chkBlock = document.getElementById('chk-block-last-minute');
+    if (chkBlock) chkBlock.checked = false;
+    autoriserSurnombre = true;
+    const chkSurnombre = document.getElementById('chk-allow-surnombre');
+    if (chkSurnombre) chkSurnombre.checked = true;
     niveauActuel = 1;
     dureeNiveauSec = getDureeStructureSec(1);
     secondesRestantes = dureeNiveauSec;
@@ -501,6 +504,10 @@ function checkTournoiLockStatus() {
         btnReset.disabled = false;
         btnReset.className = "btn-rose";
         btnReset.title = "";
+    }
+
+    if (typeof syncSurnombreControlsUI === 'function') {
+        syncSurnombreControlsUI();
     }
 }
 
