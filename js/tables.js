@@ -1,3 +1,5 @@
+let isGeneratingTables = false;
+
 function getDefaultTableMeta(tNum) {
     const idx = Math.max(0, (parseInt(tNum, 10) || 1) - 1);
     const paletteItem = PALETTE_COULEURS_CLUB[idx % PALETTE_COULEURS_CLUB.length];
@@ -69,11 +71,24 @@ function syncSurnombreControlsUI() {
         chk.checked = !!autoriserSurnombre;
     }
     if (container) {
-        const visible = !!(isMaster && tablesGenerees === null);
+        const visible = !!(isMaster && tablesGenerees === null && !isGeneratingTables);
         container.style.display = visible ? 'flex' : 'none';
     }
     if (btnGenerer) {
         btnGenerer.style.display = isMaster ? '' : 'none';
+        if (isGeneratingTables) {
+            btnGenerer.disabled = true;
+            btnGenerer.innerText = '⏳ Génération en cours...';
+            btnGenerer.className = 'btn-disabled';
+        } else if (tablesGenerees !== null) {
+            btnGenerer.disabled = true;
+            btnGenerer.innerText = '🎲 Créer / Mélanger les tables';
+            btnGenerer.className = 'btn-disabled';
+        } else {
+            btnGenerer.disabled = false;
+            btnGenerer.innerText = '🎲 Créer / Mélanger les tables';
+            btnGenerer.className = 'btn-amber';
+        }
     }
 }
 
@@ -240,74 +255,97 @@ function repartirTablesRecalculees(listeJoueurs) {
     renderTablesUI();
 }
 
-function genererTables() {
+async function genererTables() {
     if (!checkMastershipBeforeAction()) return;
-    if (tablesGenerees !== null) return;
-    const tournoiInsc = appData.inscriptions[activeTournoiId] || {};
-    let inscritsNoms = Array.isArray(tournoiInsc) ? tournoiInsc : Object.keys(tournoiInsc);
-    const tour = getActiveTournoi();
-    const isSNG = (tour && tour.type === 'SNG');
-    const maxPerTable = isSNG ? (appData.maxJoueursParTableSNG || appData.maxJoueursParTable || 6) : (appData.maxJoueursParTable || 6);
-    const finalTableSize = isSNG ? maxPerTable : getFinalTableSize(maxPerTable);
+    if (tablesGenerees !== null || isGeneratingTables) return;
+
+    const tournoiCibleId = (typeof getSelectedTournoiId === 'function' ? getSelectedTournoiId() : null) || activeTournoiId;
+    if (!tournoiCibleId) return;
+    activeTournoiId = tournoiCibleId;
+
+    const tournoiInsc = (appData.inscriptions && appData.inscriptions[tournoiCibleId]) || {};
+    const inscritsNoms = Array.isArray(tournoiInsc) ? tournoiInsc : Object.keys(tournoiInsc);
 
     if (inscritsNoms.length === 0) {
         alert("Aucun joueur inscrit !");
         return;
     }
 
-    let presents = inscritsNoms.filter(j => (tournoiInsc[j] && tournoiInsc[j].present));
-    let absents = inscritsNoms.filter(j => !(tournoiInsc[j] && tournoiInsc[j].present));
-    
-    presents.sort(() => Math.random() - 0.5);
-    absents.sort(() => Math.random() - 0.5);
-
-    const joueursOrdonnes = [...presents, ...absents];
-    const totalJoueurs = inscritsNoms.length;
-    totalJoueursInitial = totalJoueurs;
-
-    const plan = autoriserSurnombre
-        ? construireTablesAvecSurnombre(joueursOrdonnes, maxPerTable, finalTableSize, isSNG)
-        : construireTablesSansSurnombre(joueursOrdonnes, maxPerTable, finalTableSize, isSNG);
-
-    const nbTables = plan.nbTables;
-    const seatsCount = plan.seatsCount;
-    const isDirectFinalTable = plan.isDirectFinalTable;
-
-    let tables = plan.tables;
-    tablesMeta = {};
-    for (let t = 1; t <= nbTables; t++) {
-        tablesMeta[t] = getDefaultTableMeta(t);
+    if (!scriptUrl) {
+        alert("URL du script non configurée.");
+        return;
     }
 
-    for (const tId of Object.keys(tables)) {
-        let joueursTable = tables[tId].map(s => s.player).filter(p => p !== null);
-        joueursTable.sort(() => Math.random() - 0.5);
-        tables[tId].forEach((s, idx) => {
-            s.player = joueursTable[idx] !== undefined ? joueursTable[idx] : null;
-        });
+    if (typeof flushDebouncedSaveState === 'function') {
+        await flushDebouncedSaveState();
     }
 
-    tablesGenerees = tables;
-    joueursEliminesHistorique = [];
-    liveActionHistory = [];
-
-    const surnombreInfo = plan.usedSurnombre ? ` · surnombre activé (${plan.joueursEnSurnombre} joueur(s))` : '';
-    addLiveHistoryEntry('info', `🎲 Tables générées (${nbTables} table(s) pour ${totalJoueurs} joueur(s)${surnombreInfo})`);
-    renderTablesUI();
+    isGeneratingTables = true;
+    syncSurnombreControlsUI();
 
     const statusEl = document.getElementById('table-status-msg');
     if (statusEl) {
-        if (isDirectFinalTable) {
-            statusEl.innerText = `Table Finale directe générée (${totalJoueurs} joueurs réunis sur 1 table de ${seatsCount}).`;
-        } else if (plan.usedSurnombre) {
-            statusEl.innerText = `Tables générées avec surnombre (${nbTables} tables pour ${totalJoueurs} inscrits, ${plan.joueursEnSurnombre} joueur(s) au-delà de ${maxPerTable}).`;
-        } else {
-            statusEl.innerText = `Tables générées avec succès (${nbTables} tables réparties pour ${totalJoueurs} inscrits).`;
-        }
+        statusEl.innerText = "Génération des tables en cours sur le serveur...";
     }
 
-    checkTournoiLockStatus();
-    saveGameStateToSheet();
+    try {
+        const res = await fetch(scriptUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+                tournoiId: tournoiCibleId,
+                action: "generateTables",
+                masterToken: masterToken,
+                masterClientId: myClientId,
+                autoriserSurnombre: !!autoriserSurnombre,
+                bloquerLastMinute: !!bloquerLastMinute,
+                niveauActuel: niveauActuel || 1,
+                secondesRestantes: secondesRestantes
+            })
+        });
+
+        if (!res.ok) {
+            throw new Error("Réponse HTTP " + res.status);
+        }
+
+        const text = await res.text();
+        let json;
+        try {
+            json = JSON.parse(text);
+        } catch (parseErr) {
+            throw new Error("Réponse serveur invalide : " + text.slice(0, 120));
+        }
+
+        if (json.status === "error") {
+            alert("❌ " + (json.message || "Erreur lors de la génération des tables."));
+            if (statusEl && tablesGenerees === null) {
+                statusEl.innerText = "Tables non générées. Cliquez sur le bouton ci-dessus pour répartir les joueurs.";
+            }
+            return;
+        }
+
+        if (json.state && typeof applyAuthoritativeTournamentState === 'function') {
+            applyAuthoritativeTournamentState(tournoiCibleId, json.state, json.serverTime);
+        }
+
+        if (statusEl && json.statusMessage) {
+            statusEl.innerText = json.statusMessage;
+        }
+
+        checkTournoiLockStatus();
+    } catch (err) {
+        console.error("Erreur génération tables serveur :", err);
+        alert("⚠️ Impossible de générer les tables côté serveur (" + err.message + ").");
+        if (statusEl && tablesGenerees === null) {
+            statusEl.innerText = "Tables non générées. Cliquez sur le bouton ci-dessus pour répartir les joueurs.";
+        }
+    } finally {
+        isGeneratingTables = false;
+        syncSurnombreControlsUI();
+        if (typeof checkTournoiLockStatus === 'function') {
+            checkTournoiLockStatus();
+        }
+    }
 }
 
 function renderTablesUI() {

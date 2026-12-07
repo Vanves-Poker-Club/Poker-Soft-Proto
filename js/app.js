@@ -111,7 +111,8 @@ function isIncomingEventNewer(state) {
     return true;
 }
 
-function applyAuthoritativeTournamentState(tournoiId, state, serverTime) {
+function applyAuthoritativeTournamentState(tournoiId, state, serverTime, options = {}) {
+    const { playEliminationSound = true } = options;
     if (!tournoiId || !state) return;
     if (typeof serverTime === 'number' && !isNaN(serverTime)) {
         clockOffsetMs = Number(serverTime) - Date.now();
@@ -121,6 +122,14 @@ function applyAuthoritativeTournamentState(tournoiId, state, serverTime) {
     appData.allStates[tournoiId] = state;
 
     if (String(tournoiId) !== String(activeTournoiId)) return;
+
+    if (playEliminationSound) {
+        if (typeof handleRemoteEliminationSound === 'function') {
+            handleRemoteEliminationSound(state, { playOnNew: true });
+        }
+    } else if (typeof syncEliminationCursorsWithoutSound === 'function') {
+        syncEliminationCursorsWithoutSound(state);
+    }
 
     lastEventId = state.eventId ? String(state.eventId) : lastEventId;
     if (state.eventAt) lastEventAt = Math.max(lastEventAt, Number(state.eventAt) || 0);
@@ -165,6 +174,7 @@ function applyAuthoritativeTournamentState(tournoiId, state, serverTime) {
         if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
     }
 
+    checkTournoiLockStatus();
     updateChronoUI();
     renderTablesUI();
     renderLiveHistoryUI();
@@ -235,8 +245,8 @@ function applyServerPayload(data) {
             } else {
                 const remoteAt = Number(remoteState.eventAt) || 0;
                 const hasDebouncedSave = (typeof saveStatePendingPayloads !== 'undefined' && !!saveStatePendingPayloads[String(activeTournoiId)]);
-                if (remoteAt > lastEventAt && pendingRequests.length === 0 && !hasDebouncedSave) {
-                    applyAuthoritativeTournamentState(activeTournoiId, remoteState, data.serverTime);
+                if (remoteAt > lastEventAt && pendingRequests.length === 0 && !hasDebouncedSave && !(typeof isGeneratingTables !== 'undefined' && isGeneratingTables)) {
+                    applyAuthoritativeTournamentState(activeTournoiId, remoteState, data.serverTime, { playEliminationSound: true });
                 } else if (chronoIsRunning && chronoEndTime) {
                     const changed = reconcileChronoState({ playSoundOnAdvance: true, logHistory: true, stopAtEnd: true });
                     updateChronoUI();
@@ -244,7 +254,11 @@ function applyServerPayload(data) {
                 }
             }
         } else {
-            if (lastEventAt > 0 || tablesGenerees !== null || joueursEliminesHistorique.length > 0 || chronoIsRunning) {
+            const hasPendingLocalAction = pendingRequests.length > 0 ||
+                (typeof saveStatePendingPayloads !== 'undefined' && !!saveStatePendingPayloads[String(activeTournoiId)]) ||
+                (typeof isGeneratingTables !== 'undefined' && isGeneratingTables);
+
+            if (!hasPendingLocalAction && (lastEventAt > 0 || tablesGenerees !== null || joueursEliminesHistorique.length > 0 || chronoIsRunning)) {
                 resetLocalState();
                 const alertBox = document.getElementById('live-alertes');
                 if (alertBox) {
@@ -288,6 +302,10 @@ function startGlobalSync() {
 
 function syncRemoteLiveState(state) {
     if (!state || isMaster) return;
+
+    if (typeof handleRemoteEliminationSound === 'function') {
+        handleRemoteEliminationSound(state, { playOnNew: true });
+    }
 
     const isNewEvent = isIncomingEventNewer(state);
     if (state.eventId) lastEventId = String(state.eventId);
@@ -460,6 +478,8 @@ function loadDataFromSheet() {
 function resetLocalState() {
     lastEventId = null;
     lastEventAt = 0;
+    lastSeenEliminationAt = 0;
+    lastSeenTableAlertAt = 0;
     tablesGenerees = null;
     tablesMeta = {};
     totalJoueursInitial = 0;
@@ -494,6 +514,8 @@ function restoreGameState(state) {
     if (!state) return;
     lastEventId = state.eventId ? String(state.eventId) : null;
     lastEventAt = Number(state.eventAt) || 0;
+    lastSeenEliminationAt = Number(state.lastEliminationAt) || 0;
+    lastSeenTableAlertAt = Number(state.lastTableAlertAt) || 0;
 
     tablesGenerees = state.tablesGenerees || null;
     tablesMeta = state.tablesMeta || {};
@@ -558,6 +580,8 @@ function saveGameStateToSheet() {
     const state = {
         eventId: newEventId,
         eventAt: nowEventAt,
+        lastEliminationAt: lastSeenEliminationAt || 0,
+        lastTableAlertAt: lastSeenTableAlertAt || 0,
         masterClientId: myClientId,
         tablesGenerees: tablesGenerees,
         tablesMeta: tablesMeta,
@@ -593,23 +617,30 @@ function checkTournoiLockStatus() {
     const hasVainqueur = appData.tournoisTermines && appData.tournoisTermines[activeTournoiId];
 
     const btnGenerer = document.getElementById('btn-generer-tables');
-    if (tablesGenerees !== null) {
-        btnGenerer.disabled = true;
-        btnGenerer.className = "btn-disabled";
-    } else {
-        btnGenerer.disabled = false;
-        btnGenerer.className = "btn-amber";
+    if (btnGenerer) {
+        if (typeof isGeneratingTables !== 'undefined' && isGeneratingTables) {
+            btnGenerer.disabled = true;
+            btnGenerer.className = "btn-disabled";
+        } else if (tablesGenerees !== null) {
+            btnGenerer.disabled = true;
+            btnGenerer.className = "btn-disabled";
+        } else {
+            btnGenerer.disabled = false;
+            btnGenerer.className = "btn-amber";
+        }
     }
 
     const btnReset = document.getElementById('btn-reset');
-    if (hasVainqueur) {
-        btnReset.disabled = true;
-        btnReset.className = "btn-disabled";
-        btnReset.title = "Reset impossible : le vainqueur de ce tournoi est déjà enregistré.";
-    } else {
-        btnReset.disabled = false;
-        btnReset.className = "btn-rose";
-        btnReset.title = "";
+    if (btnReset) {
+        if (hasVainqueur) {
+            btnReset.disabled = true;
+            btnReset.className = "btn-disabled";
+            btnReset.title = "Reset impossible : le vainqueur de ce tournoi est déjà enregistré.";
+        } else {
+            btnReset.disabled = false;
+            btnReset.className = "btn-rose";
+            btnReset.title = "";
+        }
     }
 
     if (typeof syncSurnombreControlsUI === 'function') {

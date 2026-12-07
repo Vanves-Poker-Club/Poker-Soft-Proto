@@ -291,7 +291,7 @@ function doPost(e) {
       }
     }
 
-    const adminActions = ["saveState", "reintegrer", "updateClassementBatch", "resetTournament"];
+    const adminActions = ["generateTables", "saveState", "reintegrer", "updateClassementBatch", "resetTournament"];
     if (adminActions.includes(action)) {
       const clientToken = data.masterToken;
       const serverToken = PropertiesService.getScriptProperties().getProperty('ACTIVE_MASTER_TOKEN');
@@ -322,6 +322,18 @@ function doPost(e) {
           })).setMimeType(ContentService.MimeType.JSON);
         }
       }
+    }
+
+    if (action === "generateTables") {
+      const genResult = generateTablesServer(ss, tournoiId, {
+        autoriserSurnombre: data.autoriserSurnombre !== false,
+        bloquerLastMinute: !!data.bloquerLastMinute,
+        masterClientId: data.masterClientId || null,
+        niveauActuel: data.niveauActuel || 1,
+        secondesRestantes: data.secondesRestantes
+      });
+      return ContentService.createTextOutput(JSON.stringify(genResult))
+        .setMimeType(ContentService.MimeType.JSON);
     }
 
     if (action === "ajouterJoueur") {
@@ -387,7 +399,6 @@ function doPost(e) {
         }
       }
 
-      // Synchronise également joueursEliminesHistorique dans l'onglet State pour éviter tout écrasement ultérieur
       let sheetState = ss.getSheetByName("State");
       if (sheetState && tournoiId) {
         let allStates = {};
@@ -631,6 +642,281 @@ function doPost(e) {
   }
 }
 
+function getDefaultServerTableMeta(tNum) {
+  const palette = [
+    { label: "Rouge", hex: "#ef4444" },
+    { label: "Bleu", hex: "#3b82f6" },
+    { label: "Jaune", hex: "#eab308" },
+    { label: "Vert", hex: "#10b981" },
+    { label: "Orange", hex: "#f97316" },
+    { label: "Violet", hex: "#a855f7" },
+    { label: "Cyan", hex: "#06b6d4" },
+    { label: "Rose", hex: "#ec4899" }
+  ];
+  const idx = Math.max(0, (parseInt(tNum, 10) || 1) - 1);
+  const item = palette[idx % palette.length];
+  return { name: `Table ${item.label}`, color: item.hex };
+}
+
+function buildServerTablesSansSurnombre(listeJoueurs, maxPerTable, finalTableSize, isSNG) {
+  const totalJoueurs = listeJoueurs.length;
+  const isDirectFinalTable = (!isSNG && totalJoueurs <= finalTableSize && totalJoueurs > maxPerTable);
+  const nbTables = isDirectFinalTable ? 1 : Math.max(1, Math.ceil(totalJoueurs / maxPerTable));
+  const seatsCount = isDirectFinalTable ? finalTableSize : maxPerTable;
+
+  let tables = {};
+  for (let t = 1; t <= nbTables; t++) {
+    tables[t] = [];
+    for (let s = 1; s <= seatsCount; s++) {
+      tables[t].push({ seat: s, player: null });
+    }
+  }
+
+  let currentTable = 1;
+  let currentSeatOffset = 0;
+  listeJoueurs.forEach(p => {
+    while (tables[currentTable][currentSeatOffset].player !== null) {
+      currentTable++;
+      if (currentTable > nbTables) {
+        currentTable = 1;
+        currentSeatOffset++;
+      }
+    }
+    tables[currentTable][currentSeatOffset].player = p;
+    currentTable++;
+    if (currentTable > nbTables) {
+      currentTable = 1;
+      currentSeatOffset++;
+    }
+  });
+
+  const totalSieges = nbTables * seatsCount;
+  const siegesVides = Math.max(0, totalSieges - totalJoueurs);
+
+  return {
+    tables: tables,
+    nbTables: nbTables,
+    seatsCount: seatsCount,
+    isDirectFinalTable: isDirectFinalTable,
+    siegesVides: siegesVides,
+    joueursEnSurnombre: 0,
+    usedSurnombre: false
+  };
+}
+
+function buildServerTablesAvecSurnombre(listeJoueurs, maxPerTable, finalTableSize, isSNG) {
+  const totalJoueurs = listeJoueurs.length;
+  const sansSurnombre = buildServerTablesSansSurnombre(listeJoueurs, maxPerTable, finalTableSize, isSNG);
+
+  if (totalJoueurs <= maxPerTable || sansSurnombre.isDirectFinalTable) {
+    return sansSurnombre;
+  }
+
+  const capMaxSurnombre = isSNG ? (maxPerTable + 1) : Math.max(maxPerTable + 1, finalTableSize);
+  let nbTablesSurnombre = Math.ceil(totalJoueurs / capMaxSurnombre);
+  if (nbTablesSurnombre >= sansSurnombre.nbTables) {
+    return sansSurnombre;
+  }
+
+  const capacitesParTable = Array(nbTablesSurnombre).fill(maxPerTable);
+  let resteAPlacer = totalJoueurs - (nbTablesSurnombre * maxPerTable);
+
+  let idxTable = 0;
+  while (resteAPlacer > 0) {
+    if (capacitesParTable[idxTable] < capMaxSurnombre) {
+      capacitesParTable[idxTable]++;
+      resteAPlacer--;
+    }
+    idxTable = (idxTable + 1) % nbTablesSurnombre;
+    if (capacitesParTable.every(c => c >= capMaxSurnombre)) break;
+  }
+
+  while (resteAPlacer > 0) {
+    capacitesParTable[0]++;
+    resteAPlacer--;
+  }
+
+  const joueursEnSurnombre = capacitesParTable.reduce((acc, cap) => acc + Math.max(0, cap - maxPerTable), 0);
+  if (joueursEnSurnombre >= sansSurnombre.siegesVides) {
+    return sansSurnombre;
+  }
+
+  let tables = {};
+  for (let t = 1; t <= nbTablesSurnombre; t++) {
+    tables[t] = [];
+    const seatsForThisTable = capacitesParTable[t - 1];
+    for (let s = 1; s <= seatsForThisTable; s++) {
+      tables[t].push({ seat: s, player: null });
+    }
+  }
+
+  let currentTable = 1;
+  let currentSeatOffset = 0;
+  listeJoueurs.forEach(p => {
+    while (
+      currentSeatOffset >= tables[currentTable].length ||
+      tables[currentTable][currentSeatOffset].player !== null
+    ) {
+      currentTable++;
+      if (currentTable > nbTablesSurnombre) {
+        currentTable = 1;
+        currentSeatOffset++;
+      }
+    }
+    tables[currentTable][currentSeatOffset].player = p;
+    currentTable++;
+    if (currentTable > nbTablesSurnombre) {
+      currentTable = 1;
+      currentSeatOffset++;
+    }
+  });
+
+  return {
+    tables: tables,
+    nbTables: nbTablesSurnombre,
+    seatsCount: Math.max(...capacitesParTable),
+    isDirectFinalTable: false,
+    siegesVides: 0,
+    joueursEnSurnombre: joueursEnSurnombre,
+    usedSurnombre: joueursEnSurnombre > 0
+  };
+}
+
+function getDureeNiveauDefautFromSheet(ss, isSNG) {
+  try {
+    const sheetStruct = ss.getSheetByName(isSNG ? "Structure SNG" : "Structure MTT");
+    if (sheetStruct) {
+      const valB2 = sheetStruct.getRange("B2").getValue();
+      if (valB2 !== "" && !isNaN(valB2) && Number(valB2) > 0) {
+        return parseFloat(valB2) * 60;
+      }
+    }
+  } catch (e) {}
+  return 1200;
+}
+
+function generateTablesServer(ss, tournoiId, options) {
+  if (!tournoiId) {
+    return { status: "error", message: "Tournoi non spécifié." };
+  }
+
+  let sheetState = ss.getSheetByName("State");
+  if (!sheetState) sheetState = ss.insertSheet("State");
+
+  let allStates = {};
+  const rawState = sheetState.getRange("A1").getValue();
+  if (rawState) {
+    try { allStates = JSON.parse(rawState); } catch (e) {}
+  }
+
+  const existingState = allStates[tournoiId];
+  if (existingState && existingState.tablesGenerees) {
+    return {
+      status: "success",
+      serverTime: Date.now(),
+      alreadyGenerated: true,
+      state: existingState
+    };
+  }
+
+  const sheetInsc = ss.getSheetByName("Inscriptions");
+  const presentsSet = new Set();
+  const inscritsSet = new Set();
+
+  if (sheetInsc && sheetInsc.getLastRow() >= 2) {
+    const dataInsc = sheetInsc.getDataRange().getValues();
+    for (let i = 1; i < dataInsc.length; i++) {
+      const tId = String(dataInsc[i][0] || "").trim();
+      const jNom = String(dataInsc[i][1] || "").trim();
+      const isPresent = dataInsc[i][2] === true || String(dataInsc[i][2]).toLowerCase() === "true";
+      if (tId === String(tournoiId).trim() && jNom !== "") {
+        inscritsSet.add(jNom);
+        if (isPresent) presentsSet.add(jNom);
+      }
+    }
+  }
+
+  const inscritsNoms = Array.from(inscritsSet);
+  if (inscritsNoms.length === 0) {
+    return { status: "error", message: "Aucun joueur inscrit pour ce tournoi." };
+  }
+
+  let presents = inscritsNoms.filter(j => presentsSet.has(j));
+  let absents = inscritsNoms.filter(j => !presentsSet.has(j));
+
+  presents.sort(() => Math.random() - 0.5);
+  absents.sort(() => Math.random() - 0.5);
+
+  const joueursOrdonnes = [...presents, ...absents];
+  const totalJoueurs = inscritsNoms.length;
+
+  const isSNG = String(tournoiId).startsWith("sng_");
+  const maxPerTable = getMaxJoueursParTableFromSheet(ss, isSNG);
+  const finalTableSize = isSNG ? maxPerTable : getServerFinalTableSize(maxPerTable);
+  const autoriserSurnombre = options && options.autoriserSurnombre !== false;
+
+  const plan = autoriserSurnombre
+    ? buildServerTablesAvecSurnombre(joueursOrdonnes, maxPerTable, finalTableSize, isSNG)
+    : buildServerTablesSansSurnombre(joueursOrdonnes, maxPerTable, finalTableSize, isSNG);
+
+  const tables = plan.tables;
+  const tablesMeta = {};
+  for (let t = 1; t <= plan.nbTables; t++) {
+    tablesMeta[t] = getDefaultServerTableMeta(t);
+  }
+
+  Object.keys(tables).forEach(tId => {
+    const joueursTable = tables[tId].map(s => s.player).filter(p => p !== null);
+    joueursTable.sort(() => Math.random() - 0.5);
+    tables[tId].forEach((s, idx) => {
+      s.player = joueursTable[idx] !== undefined ? joueursTable[idx] : null;
+    });
+  });
+
+  const nowEventAt = Date.now();
+  const niveauInit = (options && options.niveauActuel) ? Number(options.niveauActuel) : 1;
+  const secInit = (options && options.secondesRestantes !== undefined && options.secondesRestantes !== null)
+    ? Math.max(0, Number(options.secondesRestantes))
+    : getDureeNiveauDefautFromSheet(ss, isSNG);
+
+  const surnombreInfo = plan.usedSurnombre ? ` · surnombre activé (${plan.joueursEnSurnombre} joueur(s))` : '';
+  const state = {
+    eventId: 'evt_' + nowEventAt + '_' + Math.random().toString(36).substr(2, 6),
+    eventAt: nowEventAt,
+    masterClientId: (options && options.masterClientId) || null,
+    tablesGenerees: tables,
+    tablesMeta: tablesMeta,
+    totalJoueursInitial: totalJoueurs,
+    joueursEliminesHistorique: [],
+    liveActionHistory: [],
+    bloquerLastMinute: !!(options && options.bloquerLastMinute),
+    niveauActuel: niveauInit,
+    secondesRestantes: secInit,
+    chronoEndTime: null,
+    chronoIsRunning: false,
+    derniereAlerte: "Tournoi en cours. Toutes les tables sont équilibrées."
+  };
+
+  pushServerHistory(state, 'info', `🎲 Tables générées (${plan.nbTables} table(s) pour ${totalJoueurs} joueur(s)${surnombreInfo})`);
+
+  allStates[tournoiId] = state;
+  sheetState.getRange("A1").setValue(JSON.stringify(allStates));
+
+  let statusMessage = `Tables générées avec succès (${plan.nbTables} tables réparties pour ${totalJoueurs} inscrits).`;
+  if (plan.isDirectFinalTable) {
+    statusMessage = `Table Finale directe générée (${totalJoueurs} joueurs réunis sur 1 table de ${plan.seatsCount}).`;
+  } else if (plan.usedSurnombre) {
+    statusMessage = `Tables générées avec surnombre (${plan.nbTables} tables pour ${totalJoueurs} inscrits, ${plan.joueursEnSurnombre} joueur(s) au-delà de ${maxPerTable}).`;
+  }
+
+  return {
+    status: "success",
+    serverTime: nowEventAt,
+    statusMessage: statusMessage,
+    state: state
+  };
+}
+
 function getServerTableDisplayName(state, tId) {
   if (state && state.tablesMeta && state.tablesMeta[tId] && state.tablesMeta[tId].name) {
     return state.tablesMeta[tId].name;
@@ -790,6 +1076,7 @@ function processEliminationServer(ss, tournoiId, joueur) {
   pushServerHistory(state, 'elim', `❌ Élimination : <b>${exactPlayerName}</b> · Place <b>#${classementAttribue}</b>${tableSuffix}`);
 
   let winnerMTT = null;
+  let tableAlertTriggered = false;
 
   if (isSNG) {
     state.derniereAlerte = "Tournoi SNG en cours. Tables fixes, pas de rééquilibrage.";
@@ -914,6 +1201,7 @@ function processEliminationServer(ss, tournoiId, joueur) {
         });
 
         state.derniereAlerte = consignes;
+        tableAlertTriggered = true;
         const histHeader = isFinalTableBreak
           ? `🏆 <b>Table Finale</b> (la ${closedTableColored} casse) : `
           : `🚨 <b>La ${closedTableColored} casse</b> : `;
@@ -938,6 +1226,7 @@ function processEliminationServer(ss, tournoiId, joueur) {
             siegeLibre.player = joueurADeplacer;
 
             state.derniereAlerte = `⚠️ <b>Rééquilibrage :</b><br>• <b>${joueurADeplacer}</b> ➔ ${dstColored}`;
+            tableAlertTriggered = true;
             pushServerHistory(state, 'move', `⚠️ <b>Rééquilibrage</b> : <b>${joueurADeplacer}</b> ➔ ${dstColored}`);
           }
         } else {
@@ -948,6 +1237,11 @@ function processEliminationServer(ss, tournoiId, joueur) {
   }
 
   const nowEventAt = Date.now();
+  state.lastEliminationAt = nowEventAt;
+  state.lastEliminationPlayer = exactPlayerName;
+  if (tableAlertTriggered) {
+    state.lastTableAlertAt = nowEventAt;
+  }
   state.eventAt = nowEventAt;
   state.eventId = 'evt_' + nowEventAt + '_' + Math.random().toString(36).substr(2, 6);
 

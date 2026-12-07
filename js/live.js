@@ -1,3 +1,13 @@
+const ELIMINATION_SOUNDS = [
+    'assets/sonic spring.mp3',
+    'assets/sonido - resorte.mp3',
+    'assets/Spring.mp3'
+];
+const TABLE_ALERT_SOUND = 'assets/alert.mp3';
+let eliminationSoundIndex = 0;
+let lastSeenEliminationAt = 0;
+let lastSeenTableAlertAt = 0;
+
 function formatHeureAction(dateObj = new Date()) {
     const h = dateObj.getHours().toString().padStart(2, '0');
     const m = dateObj.getMinutes().toString().padStart(2, '0');
@@ -186,10 +196,73 @@ function recalculerStatistiquesLive() {
 
 function jouerBipChangementNiveau() {
     try {
-        const audio = new Audio('bip.wav');
+        const audio = new Audio('assets/bip.wav');
         audio.volume = 1;
         audio.play().catch(e => console.log("Lecture audio bloquée (interaction requise) :", e));
     } catch (e) {}
+}
+
+function jouerSonElimination() {
+    try {
+        if (!Array.isArray(ELIMINATION_SOUNDS) || ELIMINATION_SOUNDS.length === 0) return;
+        const idx = eliminationSoundIndex % ELIMINATION_SOUNDS.length;
+        const soundPath = encodeURI(ELIMINATION_SOUNDS[idx]);
+        eliminationSoundIndex = (idx + 1) % ELIMINATION_SOUNDS.length;
+
+        const audio = new Audio(soundPath);
+        audio.volume = 1;
+        audio.play().catch(e => console.log("Lecture son élimination bloquée (interaction requise) :", e));
+    } catch (e) {}
+}
+
+function jouerSonAlerteTable() {
+    try {
+        const audio = new Audio(encodeURI(TABLE_ALERT_SOUND));
+        audio.volume = 1;
+        audio.play().catch(e => console.log("Lecture son alerte table bloquée (interaction requise) :", e));
+    } catch (e) {}
+}
+
+function syncEliminationCursorsWithoutSound(state) {
+    if (!state) return;
+    const elimAt = Number(state.lastEliminationAt) || 0;
+    const alertAt = Number(state.lastTableAlertAt) || 0;
+    if (elimAt > 0) lastSeenEliminationAt = Math.max(lastSeenEliminationAt, elimAt);
+    if (alertAt > 0) lastSeenTableAlertAt = Math.max(lastSeenTableAlertAt, alertAt);
+}
+
+function handleRemoteEliminationSound(state, options = {}) {
+    const { playOnNew = true } = options;
+    if (!state) return;
+
+    const elimAt = Number(state.lastEliminationAt) || 0;
+    const alertAt = Number(state.lastTableAlertAt) || 0;
+
+    if (lastSeenEliminationAt === 0 && lastSeenTableAlertAt === 0) {
+        if (elimAt > 0) lastSeenEliminationAt = elimAt;
+        if (alertAt > 0) lastSeenTableAlertAt = alertAt;
+        return;
+    }
+
+    const hasNewAlert = alertAt > 0 && alertAt > lastSeenTableAlertAt;
+    const hasNewElim = elimAt > 0 && elimAt > lastSeenEliminationAt;
+
+    if (hasNewAlert && (!hasNewElim || alertAt >= elimAt)) {
+        lastSeenTableAlertAt = Math.max(lastSeenTableAlertAt, alertAt);
+        if (elimAt > 0) lastSeenEliminationAt = Math.max(lastSeenEliminationAt, elimAt);
+        if (playOnNew) {
+            jouerSonAlerteTable();
+        }
+        return;
+    }
+
+    if (hasNewElim) {
+        lastSeenEliminationAt = Math.max(lastSeenEliminationAt, elimAt);
+        if (alertAt > 0) lastSeenTableAlertAt = Math.max(lastSeenTableAlertAt, alertAt);
+        if (playOnNew) {
+            jouerSonElimination();
+        }
+    }
 }
 
 function consignesContiennentUneAlerte(htmlTexte) {
@@ -241,7 +314,8 @@ function marquerAlerteCompris() {
     saveGameStateToSheet();
 }
 
-function verifierEtReequilibrer() {
+function verifierEtReequilibrer(options = {}) {
+    const { playAlertSound = false } = options;
     if (!tablesGenerees || !isMaster) return;
 
     const tour = getActiveTournoi();
@@ -422,6 +496,10 @@ Le classement général va être mis à jour.`);
             : `🚨 <b>La ${closedTableColored} casse</b> : `;
         addLiveHistoryEntry('move', histHeader + movesSummary.join(', '));
 
+        if (playAlertSound) {
+            jouerSonAlerteTable();
+        }
+
         renderTablesUI();
         saveGameStateToSheet();
         return;
@@ -457,6 +535,10 @@ Le classement général va être mis à jour.`);
         alertBox.className = "alert alert-action live-consignes-box";
 
         addLiveHistoryEntry('move', `⚠️ <b>Rééquilibrage</b> : <b>${joueurADeplacer}</b> ➔ ${dstColored}`);
+
+        if (playAlertSound) {
+            jouerSonAlerteTable();
+        }
 
         renderTablesUI();
         saveGameStateToSheet();
@@ -710,6 +792,8 @@ function resetChrono() {
     alerteIgnoree = false;
     lastEventId = null;
     lastEventAt = 0;
+    lastSeenEliminationAt = 0;
+    lastSeenTableAlertAt = 0;
 
     if (appData.allStates && activeTournoiId) {
         delete appData.allStates[activeTournoiId];
@@ -833,8 +917,14 @@ async function eliminerJoueur(joueurParam) {
             return;
         }
 
+        const hasTableAlertOnThisElim = !!(
+            json.state &&
+            Number(json.state.lastTableAlertAt) > 0 &&
+            Number(json.state.lastTableAlertAt) >= Number(json.state.lastEliminationAt || 0)
+        );
+
         if (json.state && typeof applyAuthoritativeTournamentState === 'function') {
-            applyAuthoritativeTournamentState(activeTournoiId, json.state, json.serverTime);
+            applyAuthoritativeTournamentState(activeTournoiId, json.state, json.serverTime, { playEliminationSound: false });
         } else if (typeof syncFromServerNow === 'function') {
             syncFromServerNow();
         }
@@ -842,6 +932,12 @@ async function eliminerJoueur(joueurParam) {
         if (json.status === "already_eliminated") {
             alert(`ℹ️ ${json.message || (joueur + " a déjà été éliminé entre-temps.")}`);
             return;
+        }
+
+        if (hasTableAlertOnThisElim) {
+            jouerSonAlerteTable();
+        } else {
+            jouerSonElimination();
         }
 
         if (json.winnerMTT) {
