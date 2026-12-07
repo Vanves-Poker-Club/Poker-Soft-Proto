@@ -389,6 +389,7 @@ function loadDataFromSheet() {
             if (data.structures) appData.structures = data.structures;
 
             let actifDemare = null;
+            let tablesPretesSansChrono = null;
             let termineRecent = null;
             const now = getEstimatedNowMs();
 
@@ -397,12 +398,16 @@ function loadDataFromSheet() {
                     const state = appData.allStates[t.id];
                     const estTermine = appData.tournoisTermines && appData.tournoisTermines[t.id];
 
-                    if (state && (state.tablesGenerees || state.chronoIsRunning) && !estTermine) {
+                    if (state && state.chronoIsRunning && !estTermine) {
                         actifDemare = t.id;
                         break;
                     }
 
-                    if (estTermine && t.date) {
+                    if (!tablesPretesSansChrono && state && state.tablesGenerees && !estTermine) {
+                        tablesPretesSansChrono = t.id;
+                    }
+
+                    if (!termineRecent && estTermine && t.date) {
                         const deadline = getDeadlineClassementLundi23h(t.date);
                         if (deadline && now < deadline) {
                             termineRecent = t.id;
@@ -413,6 +418,8 @@ function loadDataFromSheet() {
 
             if (actifDemare) {
                 appData.prochainTournoiId = actifDemare;
+            } else if (tablesPretesSansChrono) {
+                appData.prochainTournoiId = tablesPretesSansChrono;
             } else if (termineRecent) {
                 appData.prochainTournoiId = termineRecent;
             }
@@ -431,6 +438,10 @@ function loadDataFromSheet() {
             renderClassementGeneralSNGUI();
 
             if (actifDemare) {
+                switchTab('live');
+            } else if (tablesPretesSansChrono && !isMaster) {
+                switchTab('tables');
+            } else if (tablesPretesSansChrono && isMaster) {
                 switchTab('live');
             } else if (termineRecent) {
                 switchTab('classement');
