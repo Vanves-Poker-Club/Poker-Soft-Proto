@@ -1,4 +1,5 @@
 const STORAGE_THEME_KEY = 'poker_theme_mode_v1';
+let currentGlobalSyncIntervalMs = null;
 
 function applyThemeMode(mode) {
     const isLight = (mode === 'light');
@@ -44,6 +45,31 @@ function updateDetailClassementLinks() {
     }
 }
 
+function isTournamentInProgress() {
+    if (!activeTournoiId) return false;
+    const isFinished = !!(appData.tournoisTermines && appData.tournoisTermines[activeTournoiId]);
+    if (isFinished) return false;
+
+    const remoteState = appData.allStates && appData.allStates[activeTournoiId];
+    const hasTables = (tablesGenerees !== null) || !!(remoteState && remoteState.tablesGenerees);
+    return hasTables;
+}
+
+function getDesiredGlobalSyncIntervalMs() {
+    if (isTournamentInProgress()) {
+        return isMaster ? 5000 : 20000;
+    }
+    return isMaster ? 15000 : 30000;
+}
+
+function refreshGlobalSyncCadence() {
+    if (!scriptUrl || document.visibilityState !== 'visible') return;
+    const desired = getDesiredGlobalSyncIntervalMs();
+    if (!globalSyncTimer || currentGlobalSyncIntervalMs !== desired) {
+        startGlobalSync();
+    }
+}
+
 window.onload = function() {
     initThemeMode();
     loadPendingQueue();
@@ -64,6 +90,10 @@ window.onload = function() {
                 }
                 syncFromServerNow();
             }
+        } else if (globalSyncTimer) {
+            clearInterval(globalSyncTimer);
+            globalSyncTimer = null;
+            currentGlobalSyncIntervalMs = null;
         }
     });
 
@@ -175,6 +205,7 @@ function applyAuthoritativeTournamentState(tournoiId, state, serverTime, options
     }
 
     checkTournoiLockStatus();
+    refreshGlobalSyncCadence();
     updateChronoUI();
     renderTablesUI();
     renderLiveHistoryUI();
@@ -273,6 +304,8 @@ function applyServerPayload(data) {
             }
         }
     }
+
+    refreshGlobalSyncCadence();
 }
 
 function syncFromServerNow() {
@@ -287,7 +320,8 @@ function syncFromServerNow() {
 
 function startGlobalSync() {
     if (globalSyncTimer) clearInterval(globalSyncTimer);
-    const interval = isMaster ? 15000 : 30000;
+    const interval = getDesiredGlobalSyncIntervalMs();
+    currentGlobalSyncIntervalMs = interval;
 
     globalSyncTimer = setInterval(() => {
         if (!scriptUrl) return;
@@ -390,6 +424,7 @@ function syncRemoteLiveState(state) {
     if (typeof lockLiveInterfaceForSpectator === 'function') {
         lockLiveInterfaceForSpectator(true);
     }
+    refreshGlobalSyncCadence();
     updateChronoUI();
     renderTablesUI();
     renderLiveHistoryUI();
@@ -506,6 +541,7 @@ function resetLocalState() {
     if (typeof lockLiveInterfaceForSpectator === 'function') {
         lockLiveInterfaceForSpectator(!isMaster);
     }
+    refreshGlobalSyncCadence();
     updateChronoUI();
     renderTablesUI();
     renderLiveHistoryUI();
@@ -556,6 +592,7 @@ function restoreGameState(state) {
     if (typeof lockLiveInterfaceForSpectator === 'function') {
         lockLiveInterfaceForSpectator(!isMaster);
     }
+    refreshGlobalSyncCadence();
     renderTablesUI();
     renderLiveHistoryUI();
 }
@@ -647,6 +684,7 @@ function checkTournoiLockStatus() {
     if (typeof syncSurnombreControlsUI === 'function') {
         syncSurnombreControlsUI();
     }
+    refreshGlobalSyncCadence();
 }
 
 function switchTab(tab) {
