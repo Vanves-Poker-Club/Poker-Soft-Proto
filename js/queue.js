@@ -97,7 +97,12 @@ function cancelDebouncedSaveState(tournoiId) {
 
 function enqueuePostRequest(payload, options = {}) {
     const reqId = options.requestId || ('req_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));
-    const enrichedPayload = Object.assign({ requestId: reqId }, payload);
+    const currentTok = (typeof getAuthTokenForRequests === 'function') ? getAuthTokenForRequests() : sessionToken;
+    const enrichedPayload = Object.assign({
+        requestId: reqId,
+        token: (payload && payload.token) || currentTok || null,
+        masterToken: (payload && payload.masterToken) || (isMaster ? currentTok : null)
+    }, payload);
 
     if (enrichedPayload.action === "saveState" && enrichedPayload.tournoiId) {
         pendingRequests = pendingRequests.filter(item =>
@@ -125,6 +130,7 @@ async function flushPendingQueue() {
     try {
         const now = Date.now();
         const remaining = [];
+        let unauthorizedDetected = false;
 
         for (const item of pendingRequests) {
             if (item.nextRetryAt > now) {
@@ -133,16 +139,26 @@ async function flushPendingQueue() {
             }
 
             item.attempts = (item.attempts || 0) + 1;
+            const latestTok = (typeof getAuthTokenForRequests === 'function') ? getAuthTokenForRequests() : sessionToken;
+            if (latestTok) {
+                item.payload.token = latestTok;
+                if (isMaster) item.payload.masterToken = latestTok;
+            }
 
             try {
                 const res = await fetch(scriptUrl, {
                     method: "POST",
+                    headers: { "Content-Type": "text/plain;charset=utf-8" },
                     body: JSON.stringify(item.payload)
                 });
                 if (!res.ok) throw new Error("HTTP " + res.status);
 
                 const json = await res.json();
                 if (json && json.status === "error") {
+                    if (json.code === "UNAUTHORIZED") {
+                        unauthorizedDetected = true;
+                        break;
+                    }
                     throw new Error(json.message || "Erreur Apps Script");
                 }
             } catch (err) {
@@ -162,6 +178,15 @@ async function flushPendingQueue() {
             }
         }
 
+        if (unauthorizedDetected) {
+            pendingRequests = [];
+            persistPendingQueue();
+            if (typeof handleUnauthorizedSession === 'function') {
+                handleUnauthorizedSession("Votre session de 12 heures a expiré. Veuillez vous reconnecter.");
+            }
+            return;
+        }
+
         pendingRequests = remaining;
         persistPendingQueue();
     } finally {
@@ -172,7 +197,7 @@ async function flushPendingQueue() {
 function startRetryQueueLoop() {
     if (retryQueueTimer) clearInterval(retryQueueTimer);
     retryQueueTimer = setInterval(() => {
-        if (pendingRequests.length > 0) {
+        if (pendingRequests.length > 0 && hasValidSession12h()) {
             flushPendingQueue();
         }
     }, 10000);

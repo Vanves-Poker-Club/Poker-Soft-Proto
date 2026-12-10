@@ -820,11 +820,12 @@ function resetChrono() {
     checkTournoiLockStatus();
     initLive();
 
+    const activeToken = (typeof getAuthTokenForRequests === 'function' ? getAuthTokenForRequests() : sessionToken) || masterToken;
     if (scriptUrl && activeTournoiId) {
         if (typeof cancelDebouncedSaveState === 'function') {
             cancelDebouncedSaveState(activeTournoiId);
         }
-        enqueuePostRequest({ tournoiId: activeTournoiId, action: "resetTournament", masterToken: masterToken });
+        enqueuePostRequest({ tournoiId: activeTournoiId, action: "resetTournament", token: activeToken, masterToken: activeToken });
     }
 }
 
@@ -864,6 +865,13 @@ function changeLevelBy(delta, resetTime) {
 }
 
 async function eliminerJoueur(joueurParam) {
+    if (typeof hasValidSession12h === 'function' && !hasValidSession12h()) {
+        if (typeof showLoginGate === 'function') {
+            showLoginGate('spectator', 'Votre session de 12 heures a expiré. Veuillez vous reconnecter.');
+        }
+        return;
+    }
+
     const selElim = document.getElementById('select-eliminer');
     const joueur = joueurParam || (selElim ? selElim.value : '');
     if (!joueur) return;
@@ -873,8 +881,8 @@ async function eliminerJoueur(joueurParam) {
         return;
     }
 
-    let clubPassword = "";
-    if (!isMaster) {
+    let clubPassword = (typeof getStoredClubPassword === 'function') ? getStoredClubPassword() : "";
+    if (!isMaster && !clubPassword) {
         clubPassword = await demanderMotDePasseClubAsync();
         if (!clubPassword) return;
     }
@@ -894,6 +902,8 @@ async function eliminerJoueur(joueurParam) {
         btnElim.innerText = '⏳ Enregistrement...';
     }
 
+    const activeToken = (typeof getAuthTokenForRequests === 'function') ? getAuthTokenForRequests() : sessionToken;
+
     try {
         const res = await fetch(scriptUrl, {
             method: "POST",
@@ -902,8 +912,9 @@ async function eliminerJoueur(joueurParam) {
                 tournoiId: activeTournoiId,
                 joueur: joueur,
                 action: "eliminer",
+                token: activeToken,
                 clubPassword: clubPassword || null,
-                masterToken: isMaster ? masterToken : null
+                masterToken: isMaster ? activeToken : null
             })
         });
 
@@ -920,6 +931,10 @@ async function eliminerJoueur(joueurParam) {
         }
 
         if (json.status === "error") {
+            if (json.code === "UNAUTHORIZED" && typeof handleUnauthorizedSession === 'function') {
+                handleUnauthorizedSession(json.message);
+                return;
+            }
             if (json.code === "INVALID_CLUB_PASSWORD" && typeof clearStoredClubPassword === 'function') {
                 clearStoredClubPassword();
             }
@@ -1030,7 +1045,8 @@ function reintegrerJoueur() {
     initLive();
     saveGameStateToSheet();
 
+    const activeToken = (typeof getAuthTokenForRequests === 'function' ? getAuthTokenForRequests() : sessionToken) || masterToken;
     if (scriptUrl && activeTournoiId) {
-        enqueuePostRequest({ tournoiId: activeTournoiId, joueur, action: "reintegrer", masterToken: masterToken, eliminationsFutures });
+        enqueuePostRequest({ tournoiId: activeTournoiId, joueur, action: "reintegrer", token: activeToken, masterToken: activeToken, eliminationsFutures });
     }
 }

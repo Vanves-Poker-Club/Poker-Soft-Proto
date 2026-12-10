@@ -256,6 +256,12 @@ function repartirTablesRecalculees(listeJoueurs) {
 }
 
 async function genererTables() {
+    if (typeof hasValidSession12h === 'function' && !hasValidSession12h()) {
+        if (typeof showLoginGate === 'function') {
+            showLoginGate('master', 'Votre session de 12 heures a expiré. Veuillez vous reconnecter.');
+        }
+        return;
+    }
     if (!checkMastershipBeforeAction()) return;
     if (tablesGenerees !== null || isGeneratingTables) return;
 
@@ -288,6 +294,8 @@ async function genererTables() {
         statusEl.innerText = "Génération des tables en cours sur le serveur...";
     }
 
+    const activeToken = (typeof getAuthTokenForRequests === 'function' ? getAuthTokenForRequests() : sessionToken) || masterToken;
+
     try {
         const res = await fetch(scriptUrl, {
             method: "POST",
@@ -295,7 +303,8 @@ async function genererTables() {
             body: JSON.stringify({
                 tournoiId: tournoiCibleId,
                 action: "generateTables",
-                masterToken: masterToken,
+                token: activeToken,
+                masterToken: activeToken,
                 masterClientId: myClientId,
                 autoriserSurnombre: !!autoriserSurnombre,
                 bloquerLastMinute: !!bloquerLastMinute,
@@ -317,6 +326,10 @@ async function genererTables() {
         }
 
         if (json.status === "error") {
+            if (json.code === "UNAUTHORIZED" && typeof handleUnauthorizedSession === 'function') {
+                handleUnauthorizedSession(json.message);
+                return;
+            }
             alert("❌ " + (json.message || "Erreur lors de la génération des tables."));
             if (statusEl && tablesGenerees === null) {
                 statusEl.innerText = "Tables non générées. Cliquez sur le bouton ci-dessus pour répartir les joueurs.";

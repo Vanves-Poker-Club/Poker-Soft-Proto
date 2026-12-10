@@ -45,6 +45,13 @@ function updateDetailClassementLinks() {
     }
 }
 
+function getAuthenticatedGetUrl() {
+    const tok = (typeof getAuthTokenForRequests === 'function') ? getAuthTokenForRequests() : sessionToken;
+    if (!scriptUrl || !tok) return null;
+    const sep = scriptUrl.includes('?') ? '&' : '?';
+    return `${scriptUrl}${sep}token=${encodeURIComponent(tok)}`;
+}
+
 function isTournamentInProgress() {
     if (!activeTournoiId) return false;
     const isFinished = !!(appData.tournoisTermines && appData.tournoisTermines[activeTournoiId]);
@@ -63,7 +70,7 @@ function getDesiredGlobalSyncIntervalMs() {
 }
 
 function refreshGlobalSyncCadence() {
-    if (!scriptUrl || document.visibilityState !== 'visible') return;
+    if (!scriptUrl || !hasValidSession12h() || document.visibilityState !== 'visible') return;
     const desired = getDesiredGlobalSyncIntervalMs();
     if (!globalSyncTimer || currentGlobalSyncIntervalMs !== desired) {
         startGlobalSync();
@@ -72,6 +79,9 @@ function refreshGlobalSyncCadence() {
 
 window.onload = function() {
     initThemeMode();
+    if (typeof bindGateEnterKeysOnce === 'function') {
+        bindGateEnterKeysOnce();
+    }
     loadPendingQueue();
     startRetryQueueLoop();
     mettreAJourBoutonMasterUI();
@@ -79,7 +89,7 @@ window.onload = function() {
     document.addEventListener('visibilitychange', function() {
         if (document.visibilityState === 'visible') {
             startRetryQueueLoop();
-            if (scriptUrl) {
+            if (scriptUrl && hasValidSession12h()) {
                 startGlobalSync();
                 if (chronoIsRunning && chronoEndTime) {
                     const changed = reconcileChronoState({ playSoundOnAdvance: true, logHistory: isMaster, stopAtEnd: true });
@@ -89,6 +99,8 @@ window.onload = function() {
                     }
                 }
                 syncFromServerNow();
+            } else if (scriptUrl && !hasValidSession12h()) {
+                showLoginGate('spectator', '');
             }
         } else if (globalSyncTimer) {
             clearInterval(globalSyncTimer);
@@ -109,6 +121,13 @@ window.onload = function() {
             gidClassementSNG = config.gidClassementSNG || "";
             updateDetailClassementLinks();
             if (!scriptUrl) throw new Error("Propriété scriptUrl manquante dans config.json.");
+
+            if (!hasValidSession12h()) {
+                showLoginGate('spectator', '');
+                return;
+            }
+
+            hideLoginGate();
             flushPendingQueue();
             loadDataFromSheet();
         })
@@ -231,6 +250,13 @@ function applyAuthoritativeTournamentState(tournoiId, state, serverTime, options
 function applyServerPayload(data) {
     if (!data) return;
 
+    if (data.status === "error" && data.code === "UNAUTHORIZED") {
+        if (typeof handleUnauthorizedSession === 'function') {
+            handleUnauthorizedSession(data.message);
+        }
+        return;
+    }
+
     updateClockOffsetFromPayload(data);
 
     appData.allStates = data.allStates || {};
@@ -309,10 +335,11 @@ function applyServerPayload(data) {
 }
 
 function syncFromServerNow() {
-    if (!scriptUrl) return;
+    const url = getAuthenticatedGetUrl();
+    if (!url) return;
     if (pendingRequests.length > 0) flushPendingQueue();
 
-    fetch(scriptUrl)
+    fetch(url)
         .then(res => res.json())
         .then(data => applyServerPayload(data))
         .catch(err => console.error("Erreur sync immédiate:", err));
@@ -320,14 +347,20 @@ function syncFromServerNow() {
 
 function startGlobalSync() {
     if (globalSyncTimer) clearInterval(globalSyncTimer);
+    if (!hasValidSession12h()) return;
     const interval = getDesiredGlobalSyncIntervalMs();
     currentGlobalSyncIntervalMs = interval;
 
     globalSyncTimer = setInterval(() => {
-        if (!scriptUrl) return;
+        const url = getAuthenticatedGetUrl();
+        if (!url) {
+            clearInterval(globalSyncTimer);
+            globalSyncTimer = null;
+            return;
+        }
         if (pendingRequests.length > 0) flushPendingQueue();
 
-        fetch(scriptUrl)
+        fetch(url)
             .then(res => res.json())
             .then(data => applyServerPayload(data))
             .catch(err => console.error("Erreur sync globale arrière-plan:", err));
@@ -433,11 +466,26 @@ function syncRemoteLiveState(state) {
 }
 
 function loadDataFromSheet() {
-    if (!scriptUrl) return;
+    const url = getAuthenticatedGetUrl();
+    if (!url) {
+        if (typeof showLoginGate === 'function') showLoginGate('spectator', '');
+        return;
+    }
 
-    fetch(scriptUrl)
+    fetch(url)
         .then(res => res.json())
         .then(data => {
+            if (data && data.status === "error" && data.code === "UNAUTHORIZED") {
+                if (typeof handleUnauthorizedSession === 'function') {
+                    handleUnauthorizedSession(data.message);
+                }
+                return;
+            }
+
+            if (data && data.sessionRole && data.sessionExpiresAt && sessionToken) {
+                writeStoredAuthSession(data.sessionRole, sessionToken, data.sessionExpiresAt);
+            }
+
             updateClockOffsetFromPayload(data);
             appData = data;
             if (data.structures) appData.structures = data.structures;
@@ -598,7 +646,7 @@ function restoreGameState(state) {
 }
 
 function saveGameStateToSheet() {
-    if (!scriptUrl || !activeTournoiId || !isMaster) return;
+    if (!scriptUrl || !activeTournoiId || !isMaster || !hasValidSession12h()) return;
 
     const remoteState = appData.allStates && appData.allStates[activeTournoiId];
     if (!tablesGenerees && remoteState && remoteState.tablesGenerees) {
@@ -640,7 +688,8 @@ function saveGameStateToSheet() {
     const payload = {
         tournoiId: activeTournoiId,
         action: "saveState",
-        masterToken: masterToken,
+        token: sessionToken,
+        masterToken: sessionToken,
         state: state
     };
 

@@ -1,4 +1,5 @@
 const STORAGE_CLUB_PASSWORD_KEY = 'poker_club_password';
+let isHandlingUnauthorizedSession = false;
 
 function getStoredClubPassword() {
     try {
@@ -22,9 +23,240 @@ function clearStoredClubPassword() {
     setStoredClubPassword("");
 }
 
+function hasValidSession12h() {
+    const sess = readStoredAuthSession();
+    if (!sess) return false;
+    sessionToken = sess.token;
+    sessionRole = sess.role;
+    sessionExpiresAt = sess.expiresAt;
+    isMaster = (sess.role === 'master');
+    masterToken = isMaster ? sess.token : null;
+    return true;
+}
+
+function getAuthTokenForRequests() {
+    if (!hasValidSession12h()) return null;
+    return sessionToken;
+}
+
+function showLoginGate(defaultMode = 'spectator', errorMessage = '') {
+    if (globalSyncTimer) {
+        clearInterval(globalSyncTimer);
+        globalSyncTimer = null;
+        currentGlobalSyncIntervalMs = null;
+    }
+
+    const loader = document.getElementById('global-loader');
+    if (loader) loader.style.display = 'none';
+
+    const gate = document.getElementById('auth-gate');
+    if (gate) gate.classList.remove('hidden');
+
+    switchLoginGateMode(defaultMode);
+
+    const errEl = document.getElementById('gate-error-msg');
+    if (errEl) errEl.innerText = errorMessage || '';
+}
+
+function hideLoginGate() {
+    const gate = document.getElementById('auth-gate');
+    if (gate) gate.classList.add('hidden');
+    const errEl = document.getElementById('gate-error-msg');
+    if (errEl) errEl.innerText = '';
+}
+
+function switchLoginGateMode(mode) {
+    const isMasterMode = (mode === 'master');
+    const tabSpec = document.getElementById('gate-tab-spectator');
+    const tabMast = document.getElementById('gate-tab-master');
+    const panelSpec = document.getElementById('gate-panel-spectator');
+    const panelMast = document.getElementById('gate-panel-master');
+
+    if (tabSpec) {
+        tabSpec.className = isMasterMode ? '' : 'btn-green';
+        tabSpec.style.backgroundColor = isMasterMode ? '#334155' : '';
+        tabSpec.style.color = '#ffffff';
+    }
+    if (tabMast) {
+        tabMast.className = isMasterMode ? 'btn-purple' : '';
+        tabMast.style.backgroundColor = isMasterMode ? '' : '#334155';
+        tabMast.style.color = '#ffffff';
+    }
+    if (panelSpec) panelSpec.classList.toggle('hidden', isMasterMode);
+    if (panelMast) panelMast.classList.toggle('hidden', !isMasterMode);
+
+    setTimeout(() => {
+        if (isMasterMode) {
+            const u = document.getElementById('gate-master-user');
+            if (u) u.focus();
+        } else {
+            const p = document.getElementById('gate-club-password');
+            if (p) p.focus();
+        }
+    }, 20);
+}
+
+function bindGateEnterKeysOnce() {
+    const pwdClub = document.getElementById('gate-club-password');
+    if (pwdClub && !pwdClub.dataset.boundEnter) {
+        pwdClub.dataset.boundEnter = '1';
+        pwdClub.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') submitGateSpectatorLogin();
+        });
+    }
+    const pwdMaster = document.getElementById('gate-master-password');
+    if (pwdMaster && !pwdMaster.dataset.boundEnter) {
+        pwdMaster.dataset.boundEnter = '1';
+        pwdMaster.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') submitGateMasterLogin();
+        });
+    }
+}
+
+async function submitGateSpectatorLogin() {
+    const inputPwd = document.getElementById('gate-club-password');
+    const errEl = document.getElementById('gate-error-msg');
+    const btn = document.getElementById('gate-btn-submit-spectator');
+    const pwdSaisi = inputPwd ? inputPwd.value : '';
+
+    if (!pwdSaisi) {
+        if (errEl) errEl.innerText = "Veuillez saisir le code secret du club.";
+        return;
+    }
+    if (!scriptUrl) {
+        if (errEl) errEl.innerText = "Configuration scriptUrl manquante.";
+        return;
+    }
+
+    if (btn) btn.disabled = true;
+    if (errEl) errEl.innerText = "Connexion en cours...";
+
+    try {
+        const res = await fetch(scriptUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+                action: "loginSpectator",
+                clubPassword: pwdSaisi
+            })
+        });
+        const result = await res.json();
+
+        if (result && result.status === "success" && result.token) {
+            writeStoredAuthSession("spectator", result.token, result.expiresAt);
+            setStoredClubPassword(pwdSaisi);
+            if (inputPwd) inputPwd.value = '';
+            hideLoginGate();
+            mettreAJourBoutonMasterUI();
+            const loader = document.getElementById('global-loader');
+            if (loader) loader.style.display = 'flex';
+            flushPendingQueue();
+            loadDataFromSheet();
+        } else {
+            if (errEl) errEl.innerText = (result && result.message) || "Code secret du club incorrect.";
+        }
+    } catch (err) {
+        console.error("Erreur login spectateur:", err);
+        if (errEl) errEl.innerText = "Erreur de communication avec le serveur.";
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function submitGateMasterLogin() {
+    const inputUser = document.getElementById('gate-master-user');
+    const inputPwd = document.getElementById('gate-master-password');
+    const errEl = document.getElementById('gate-error-msg');
+    const btn = document.getElementById('gate-btn-submit-master');
+
+    const userSaisi = inputUser ? inputUser.value.trim() : '';
+    const pwdSaisi = inputPwd ? inputPwd.value : '';
+
+    if (!userSaisi || !pwdSaisi) {
+        if (errEl) errEl.innerText = "Veuillez remplir l'identifiant et le mot de passe.";
+        return;
+    }
+    if (!scriptUrl) {
+        if (errEl) errEl.innerText = "Configuration scriptUrl manquante.";
+        return;
+    }
+
+    if (btn) btn.disabled = true;
+    if (errEl) errEl.innerText = "Authentification Master...";
+
+    try {
+        const res = await fetch(scriptUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+                action: "loginMaster",
+                username: userSaisi,
+                password: pwdSaisi
+            })
+        });
+        const result = await res.json();
+
+        if (result && result.status === "success" && result.token) {
+            writeStoredAuthSession("master", result.token, result.expiresAt);
+            if (inputPwd) inputPwd.value = '';
+            hideLoginGate();
+            mettreAJourBoutonMasterUI();
+            const loader = document.getElementById('global-loader');
+            if (loader) loader.style.display = 'flex';
+            flushPendingQueue();
+            loadDataFromSheet();
+        } else {
+            if (errEl) errEl.innerText = (result && result.message) || "Identifiant ou mot de passe incorrect.";
+        }
+    } catch (err) {
+        console.error("Erreur login master:", err);
+        if (errEl) errEl.innerText = "Erreur de communication avec le serveur.";
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+function handleUnauthorizedSession(reasonMessage) {
+    if (isHandlingUnauthorizedSession) return;
+    isHandlingUnauthorizedSession = true;
+    try {
+        clearStoredAuthSession();
+        if (typeof clearPendingRequests === 'function') {
+            clearPendingRequests();
+        }
+        mettreAJourBoutonMasterUI();
+        showLoginGate('spectator', reasonMessage || "Votre session de 12 heures a expiré. Veuillez vous reconnecter.");
+    } finally {
+        setTimeout(() => {
+            isHandlingUnauthorizedSession = false;
+        }, 300);
+    }
+}
+
+async function deconnecterSession12h() {
+    if (!confirm("Voulez-vous vous déconnecter et revenir à l'écran de connexion ?")) return;
+    const tok = sessionToken;
+    clearStoredAuthSession();
+    if (typeof clearPendingRequests === 'function') {
+        clearPendingRequests();
+    }
+    mettreAJourBoutonMasterUI();
+    showLoginGate('spectator', '');
+
+    if (scriptUrl && tok) {
+        try {
+            await fetch(scriptUrl, {
+                method: "POST",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                body: JSON.stringify({ action: "logoutSession", token: tok })
+            });
+        } catch (e) {}
+    }
+}
+
 function checkMastershipBeforeAction() {
-    if (!isMaster) {
-        alert("⚠️ Action refusée : Vous devez d'abord vous authentifier en tant que Maître (bouton 👑 Master).");
+    if (!hasValidSession12h() || !isMaster) {
+        alert("⚠️ Action refusée : Vous devez être connecté en mode Master (valable 12h).");
         return false;
     }
     return true;
@@ -76,6 +308,7 @@ function lockLiveInterfaceForSpectator(lock) {
 }
 
 function mettreAJourBoutonMasterUI() {
+    hasValidSession12h();
     const btnMaster = document.getElementById('btn-master-toggle');
     if (!btnMaster) return;
 
@@ -85,11 +318,11 @@ function mettreAJourBoutonMasterUI() {
     }
 
     if (isMaster) {
-        btnMaster.innerText = "👑 Master (Déco)";
+        btnMaster.innerText = "👑 Master (Actif)";
         btnMaster.style.backgroundColor = "#059669";
         lockLiveInterfaceForSpectator(false);
     } else {
-        btnMaster.innerText = "👑 Master";
+        btnMaster.innerText = "👑 Connexion Master";
         btnMaster.style.backgroundColor = "#7c3aed";
         lockLiveInterfaceForSpectator(true);
     }
@@ -101,107 +334,30 @@ function mettreAJourBoutonMasterUI() {
 
 function gererBoutonMaster() {
     if (isMaster) {
-        if (confirm("Voulez-vous vous déconnecter du mode Administrateur (Master) ?")) {
-            isMaster = false;
-            masterToken = null;
-            sessionStorage.removeItem('poker_is_master');
-            sessionStorage.removeItem('poker_master_token');
+        if (confirm("Voulez-vous repasser en mode Spectateur (session 12h conservée) ?")) {
+            if (sessionToken) {
+                writeStoredAuthSession("spectator", sessionToken, sessionExpiresAt || (Date.now() + SESSION_DURATION_MS));
+            } else {
+                clearStoredAuthSession();
+            }
             mettreAJourBoutonMasterUI();
-            alert("🔓 Vous êtes déconnecté du mode Master (mode spectateur activé).");
         }
     } else {
-        ouvrirModalLoginMaster();
+        showLoginGate('master', '');
     }
 }
 
 function ouvrirModalLoginMaster() {
-    const oldModal = document.getElementById('custom-modal-login');
-    if (oldModal) oldModal.remove();
-
-    const modalHtml = `
-        <div id="custom-modal-login" class="modal-overlay">
-            <div class="modal-box">
-                <h3>Connexion Administrateur</h3>
-                <label>Identifiant :</label>
-                <input type="text" id="modal-user" placeholder="Nom d'utilisateur" autocomplete="username">
-                <label>Mot de passe :</label>
-                <input type="password" id="modal-password" placeholder="••••••••" autocomplete="current-password">
-                <div class="modal-buttons">
-                    <button onclick="fermerModalLogin()" style="background:#475569; width:auto; padding:0.5rem 1rem;">Annuler</button>
-                    <button onclick="validerLoginMaster()" class="btn-purple" style="width:auto; padding:0.5rem 1rem;">Connexion</button>
-                </div>
-            </div>
-        </div>
-    `;
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
-    document.getElementById('modal-user').focus();
-
-    const inputPwd = document.getElementById('modal-password');
-    inputPwd.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') validerLoginMaster();
-    });
+    showLoginGate('master', '');
 }
 
 function fermerModalLogin() {
-    const modal = document.getElementById('custom-modal-login');
-    if (modal) modal.remove();
-}
-
-async function validerLoginMaster() {
-    const userSaisi = document.getElementById('modal-user').value.trim();
-    const pwdSaisi = document.getElementById('modal-password').value;
-
-    if (!userSaisi || !pwdSaisi) {
-        alert("Veuillez remplir tous les champs.");
-        return;
-    }
-
-    fermerModalLogin();
-
-    try {
-        const response = await fetch(scriptUrl, {
-            method: "POST",
-            body: JSON.stringify({
-                action: "loginMaster",
-                username: userSaisi,
-                password: pwdSaisi
-            })
-        });
-        const result = await response.json();
-
-        if (result.status === "success") {
-            masterToken = result.masterToken;
-            isMaster = true;
-            
-            sessionStorage.setItem('poker_is_master', 'true');
-            sessionStorage.setItem('poker_master_token', masterToken);
-
-            mettreAJourBoutonMasterUI();
-
-            if (scriptUrl && activeTournoiId) {
-                if (!appData.allStates) appData.allStates = {};
-                if (!appData.allStates[activeTournoiId]) appData.allStates[activeTournoiId] = {};
-                appData.allStates[activeTournoiId].masterClientId = myClientId;
-                saveGameStateToSheet();
-            }
-            alert("👑 Authentification réussie : Vous êtes connecté en tant que Maître du Tournoi.");
-            flushPendingQueue();
-            startGlobalSync();
-        } else {
-            alert("❌ " + (result.message || "Identifiant ou mot de passe incorrect."));
-        }
-    } catch (err) {
-        console.error("Erreur d'authentification master:", err);
-        alert("Erreur de communication avec le serveur Google Apps Script.");
-    }
+    hideLoginGate();
 }
 
 function demanderMotDePasseClubAsync(forcePrompt = false) {
-    if (!forcePrompt) {
-        const cachedPwd = getStoredClubPassword();
-        if (cachedPwd) {
-            return Promise.resolve(cachedPwd);
-        }
+    if (hasValidSession12h() && !forcePrompt) {
+        return Promise.resolve(getStoredClubPassword() || "__SESSION_12H__");
     }
 
     return new Promise((resolve) => {
@@ -251,19 +407,21 @@ async function soumettreModalClub() {
     try {
         const response = await fetch(scriptUrl, {
             method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify({
-                action: "verifyClubPassword",
+                action: "loginSpectator",
                 clubPassword: pwdSaisi
             })
         });
         const result = await response.json();
 
-        if (result.status === "success") {
+        if (result && result.status === "success" && result.token) {
+            writeStoredAuthSession("spectator", result.token, result.expiresAt);
             setStoredClubPassword(pwdSaisi);
             fermerModalClub(pwdSaisi);
         } else {
             clearStoredClubPassword();
-            alert("❌ " + (result.message || "Code secret du club incorrect."));
+            alert("❌ " + ((result && result.message) || "Code secret du club incorrect."));
         }
     } catch (err) {
         console.error("Erreur vérification code club:", err);

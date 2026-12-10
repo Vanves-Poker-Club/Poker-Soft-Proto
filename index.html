@@ -17,6 +17,43 @@
         <div>Chargement de la configuration et des données...</div>
     </div>
 
+    <div id="auth-gate" class="modal-overlay hidden" style="z-index: 9990;">
+        <div class="modal-box" style="max-width: 420px; width: 92%;">
+            <div style="display:flex; align-items:center; gap:0.65rem; margin-bottom:0.75rem;">
+                <img src="assets/logo-club.jpg" alt="Logo du club" class="club-logo" style="width:40px; height:40px; border-radius:50%;">
+                <div>
+                    <h3 style="margin:0;">Connexion au Club</h3>
+                    <div class="muted-text" style="font-size:0.78rem;">Session valable 12 heures</div>
+                </div>
+            </div>
+
+            <div style="display:flex; gap:0.5rem; margin-bottom:1rem;">
+                <button type="button" id="gate-tab-spectator" onclick="switchLoginGateMode('spectator')" class="btn-green" style="flex:1; margin:0; padding:0.5rem; font-size:0.875rem;">👀 Spectateur</button>
+                <button type="button" id="gate-tab-master" onclick="switchLoginGateMode('master')" style="flex:1; margin:0; padding:0.5rem; font-size:0.875rem; background:#334155; color:white;">👑 Master</button>
+            </div>
+
+            <div id="gate-panel-spectator">
+                <label for="gate-club-password">Code secret du club :</label>
+                <input type="password" id="gate-club-password" placeholder="••••••••" autocomplete="current-password">
+                <div class="modal-buttons" style="margin-top:1rem;">
+                    <button type="button" id="gate-btn-submit-spectator" onclick="submitGateSpectatorLogin()" class="btn-green" style="width:100%; padding:0.6rem 1rem;">Accéder (12h)</button>
+                </div>
+            </div>
+
+            <div id="gate-panel-master" class="hidden">
+                <label for="gate-master-user">Identifiant :</label>
+                <input type="text" id="gate-master-user" placeholder="Nom d'utilisateur" autocomplete="username">
+                <label for="gate-master-password">Mot de passe Master :</label>
+                <input type="password" id="gate-master-password" placeholder="••••••••" autocomplete="current-password">
+                <div class="modal-buttons" style="margin-top:1rem;">
+                    <button type="button" id="gate-btn-submit-master" onclick="submitGateMasterLogin()" class="btn-purple" style="width:100%; padding:0.6rem 1rem;">Connexion Master (12h)</button>
+                </div>
+            </div>
+
+            <div id="gate-error-msg" style="color:#f43f5e; font-size:0.82rem; margin-top:0.75rem; min-height:1.1rem;"></div>
+        </div>
+    </div>
+
     <div id="spectator-banner">
         👀 MODE SPECTATEUR : Vous visualisez le tournoi en direct (vous pouvez déclarer l'élimination d'un joueur avec le code du club).
     </div>
@@ -35,6 +72,7 @@
             <button type="button" onclick="switchTab('mtt')" id="btn-mtt" class="btn-tab">Classement MTT</button>
             <button type="button" onclick="switchTab('sng')" id="btn-sng" class="btn-tab">Classement SNG</button>
             <button type="button" onclick="gererBoutonMaster()" id="btn-master-toggle" class="btn-tab btn-purple" title="S'authentifier ou se déconnecter du mode Master">👑 Master</button>
+            <button type="button" onclick="deconnecterSession12h()" id="btn-logout-session" class="btn-tab" title="Se déconnecter de la session 12h">🚪 Déco</button>
             <button type="button" onclick="toggleThemeMode()" id="btn-theme-toggle" class="btn-tab btn-theme" title="Basculer entre le mode Nuit et le mode Jour">☀️ Jour</button>
         </div>
     </header>
@@ -201,13 +239,13 @@
         </section>
     </main>
 
-    <script src="js/state.js?v=7"></script>
-    <script src="js/queue.js?v=6"></script>
-    <script src="js/auth.js?v=6"></script>
+    <script src="js/state.js?v=8"></script>
+    <script src="js/queue.js?v=7"></script>
+    <script src="js/auth.js?v=7"></script>
     <script src="js/inscriptions.js?v=7"></script>
     <script src="js/tables.js?v=9"></script>
-    <script src="js/live.js?v=9"></script>
+    <script src="js/live.js?v=10"></script>
     <script src="js/classement.js?v=5"></script>
-    <script src="js/app.js?v=11"></script>
+    <script src="js/app.js?v=12"></script>
 </body>
 </html>
