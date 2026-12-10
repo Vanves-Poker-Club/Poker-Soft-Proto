@@ -10,13 +10,7 @@ const PALETTE_COULEURS_CLUB = [
 ];
 
 const MAX_LIVE_HISTORY_ITEMS = 12;
-const SESSION_DURATION_MS = 12 * 60 * 60 * 1000; // 12 heures
-const STORAGE_AUTH_SESSION_KEY = 'poker_auth_session_12h_v1';
-
-let scriptUrl = "";
-let sheetUrl = "";
-let gidClassementMTT = "";
-let gidClassementSNG = "";
+const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
 
 function getSheetTabUrl(gid) {
     if (!sheetUrl || !gid) return "#";
@@ -29,64 +23,6 @@ if (!myClientId) {
     myClientId = 'client_' + Math.random().toString(36).substr(2, 9);
     localStorage.setItem('poker_client_id', myClientId);
 }
-
-function readStoredAuthSession() {
-    try {
-        const raw = localStorage.getItem(STORAGE_AUTH_SESSION_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!parsed || !parsed.token || !parsed.role || !parsed.expiresAt) return null;
-        if (Number(parsed.expiresAt) <= Date.now()) {
-            localStorage.removeItem(STORAGE_AUTH_SESSION_KEY);
-            return null;
-        }
-        return {
-            token: String(parsed.token),
-            role: parsed.role === 'master' ? 'master' : 'spectator',
-            expiresAt: Number(parsed.expiresAt)
-        };
-    } catch (e) {
-        return null;
-    }
-}
-
-function writeStoredAuthSession(role, token, expiresAt) {
-    const exp = Number(expiresAt) || (Date.now() + SESSION_DURATION_MS);
-    const normalizedRole = role === 'master' ? 'master' : 'spectator';
-    const sessionObj = {
-        role: normalizedRole,
-        token: String(token),
-        expiresAt: exp
-    };
-    try {
-        localStorage.setItem(STORAGE_AUTH_SESSION_KEY, JSON.stringify(sessionObj));
-    } catch (e) {}
-    sessionToken = sessionObj.token;
-    sessionRole = sessionObj.role;
-    sessionExpiresAt = sessionObj.expiresAt;
-    isMaster = (sessionObj.role === 'master');
-    masterToken = isMaster ? sessionObj.token : null;
-}
-
-function clearStoredAuthSession() {
-    try {
-        localStorage.removeItem(STORAGE_AUTH_SESSION_KEY);
-        sessionStorage.removeItem('poker_is_master');
-        sessionStorage.removeItem('poker_master_token');
-    } catch (e) {}
-    sessionToken = null;
-    sessionRole = null;
-    sessionExpiresAt = 0;
-    isMaster = false;
-    masterToken = null;
-}
-
-const initialSession = readStoredAuthSession();
-let sessionToken = initialSession ? initialSession.token : null;
-let sessionRole = initialSession ? initialSession.role : null;
-let sessionExpiresAt = initialSession ? initialSession.expiresAt : 0;
-let isMaster = !!(initialSession && initialSession.role === 'master');
-let masterToken = isMaster ? initialSession.token : null;
 
 let appData = {
     joueurs: [],

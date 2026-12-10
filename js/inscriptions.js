@@ -409,7 +409,7 @@ function desinscrireJoueurDirect(joueur, clubPassword) {
     const isTournoiStarted = tablesGenerees !== null;
 
     if (isTournoiStarted && !isMaster) {
-        alert("❌ Le tournoi a déjà démarré. Seul le Maître du tournoi peut retirer un joueur.");
+        alert("❌ Le tournoi a déjà démarré. Seul le Directeur du tournoi peut retirer un joueur.");
         return;
     }
 

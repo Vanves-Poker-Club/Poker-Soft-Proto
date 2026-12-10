@@ -96,6 +96,7 @@ function cancelDebouncedSaveState(tournoiId) {
 }
 
 function enqueuePostRequest(payload, options = {}) {
+    if (!hasValidSession12h()) return null;
     const reqId = options.requestId || ('req_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));
     const currentTok = (typeof getAuthTokenForRequests === 'function') ? getAuthTokenForRequests() : sessionToken;
     const enrichedPayload = Object.assign({
@@ -124,7 +125,7 @@ function enqueuePostRequest(payload, options = {}) {
 }
 
 async function flushPendingQueue() {
-    if (!scriptUrl || isFlushingQueue || pendingRequests.length === 0) return;
+    if (!scriptUrl || isFlushingQueue || pendingRequests.length === 0 || !hasValidSession12h()) return;
     isFlushingQueue = true;
 
     try {
@@ -182,7 +183,7 @@ async function flushPendingQueue() {
             pendingRequests = [];
             persistPendingQueue();
             if (typeof handleUnauthorizedSession === 'function') {
-                handleUnauthorizedSession("Votre session de 12 heures a expiré. Veuillez vous reconnecter.");
+                handleUnauthorizedSession("Votre session a expiré. Veuillez vous reconnecter.");
             }
             return;
         }
@@ -196,6 +197,7 @@ async function flushPendingQueue() {
 
 function startRetryQueueLoop() {
     if (retryQueueTimer) clearInterval(retryQueueTimer);
+    if (!hasValidSession12h()) return;
     retryQueueTimer = setInterval(() => {
         if (pendingRequests.length > 0 && hasValidSession12h()) {
             flushPendingQueue();

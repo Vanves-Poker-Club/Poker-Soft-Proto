@@ -1,4 +1,3 @@
-const STORAGE_THEME_KEY = 'poker_theme_mode_v1';
 let currentGlobalSyncIntervalMs = null;
 
 function applyThemeMode(mode) {
@@ -30,8 +29,6 @@ function toggleThemeMode() {
         localStorage.setItem(STORAGE_THEME_KEY, nextMode);
     } catch (e) {}
 }
-
-initThemeMode();
 
 function updateDetailClassementLinks() {
     const linkMtt = document.getElementById('link-detail-mtt');
@@ -77,19 +74,29 @@ function refreshGlobalSyncCadence() {
     }
 }
 
-window.onload = function() {
+function initAuthenticatedApp() {
     initThemeMode();
-    if (typeof bindGateEnterKeysOnce === 'function') {
-        bindGateEnterKeysOnce();
+    updateDetailClassementLinks();
+    if (typeof loadPendingQueue === 'function') {
+        loadPendingQueue();
     }
-    loadPendingQueue();
-    startRetryQueueLoop();
-    mettreAJourBoutonMasterUI();
+    if (typeof startRetryQueueLoop === 'function') {
+        startRetryQueueLoop();
+    }
 
     document.addEventListener('visibilitychange', function() {
+        if (!hasValidSession12h()) {
+            if (typeof showLoginGate === 'function') {
+                showLoginGate('spectator', '');
+            }
+            return;
+        }
+
         if (document.visibilityState === 'visible') {
-            startRetryQueueLoop();
-            if (scriptUrl && hasValidSession12h()) {
+            if (typeof startRetryQueueLoop === 'function') {
+                startRetryQueueLoop();
+            }
+            if (scriptUrl) {
                 startGlobalSync();
                 if (chronoIsRunning && chronoEndTime) {
                     const changed = reconcileChronoState({ playSoundOnAdvance: true, logHistory: isMaster, stopAtEnd: true });
@@ -99,8 +106,6 @@ window.onload = function() {
                     }
                 }
                 syncFromServerNow();
-            } else if (scriptUrl && !hasValidSession12h()) {
-                showLoginGate('spectator', '');
             }
         } else if (globalSyncTimer) {
             clearInterval(globalSyncTimer);
@@ -108,34 +113,7 @@ window.onload = function() {
             currentGlobalSyncIntervalMs = null;
         }
     });
-
-    fetch('config.json')
-        .then(res => {
-            if (!res.ok) throw new Error("Fichier config.json introuvable.");
-            return res.json();
-        })
-        .then(config => {
-            scriptUrl = config.scriptUrl;
-            sheetUrl = config.sheetUrl || "";
-            gidClassementMTT = config.gidClassementMTT || "";
-            gidClassementSNG = config.gidClassementSNG || "";
-            updateDetailClassementLinks();
-            if (!scriptUrl) throw new Error("Propriété scriptUrl manquante dans config.json.");
-
-            if (!hasValidSession12h()) {
-                showLoginGate('spectator', '');
-                return;
-            }
-
-            hideLoginGate();
-            flushPendingQueue();
-            loadDataFromSheet();
-        })
-        .catch(err => {
-            console.error(err);
-            document.getElementById('global-loader').innerHTML = `<div style="color:#f43f5e; text-align:center; padding:2rem;">Erreur de configuration : Impossible de charger le fichier <b>config.json</b> ou l'URL du script est invalide.<br><br>${err.message}</div>`;
-        });
-};
+}
 
 function updateClockOffsetFromPayload(data) {
     if (data && typeof data.serverTime === 'number' && !isNaN(data.serverTime)) {
@@ -335,6 +313,7 @@ function applyServerPayload(data) {
 }
 
 function syncFromServerNow() {
+    if (!hasValidSession12h()) return;
     const url = getAuthenticatedGetUrl();
     if (!url) return;
     if (pendingRequests.length > 0) flushPendingQueue();
@@ -352,6 +331,14 @@ function startGlobalSync() {
     currentGlobalSyncIntervalMs = interval;
 
     globalSyncTimer = setInterval(() => {
+        if (!hasValidSession12h()) {
+            clearInterval(globalSyncTimer);
+            globalSyncTimer = null;
+            if (typeof showLoginGate === 'function') {
+                showLoginGate('spectator', '');
+            }
+            return;
+        }
         const url = getAuthenticatedGetUrl();
         if (!url) {
             clearInterval(globalSyncTimer);
@@ -466,6 +453,10 @@ function syncRemoteLiveState(state) {
 }
 
 function loadDataFromSheet() {
+    if (!hasValidSession12h()) {
+        if (typeof showLoginGate === 'function') showLoginGate('spectator', '');
+        return;
+    }
     const url = getAuthenticatedGetUrl();
     if (!url) {
         if (typeof showLoginGate === 'function') showLoginGate('spectator', '');
@@ -555,6 +546,7 @@ function loadDataFromSheet() {
         })
         .catch(err => {
             console.error(err);
+            document.getElementById('global-loader').style.display = 'flex';
             document.getElementById('global-loader').innerHTML = `<div style="color:#f43f5e; text-align:center; padding:2rem;">Erreur de chargement des données depuis Google Apps Script.<br><br>${err.toString()}</div>`;
         });
 }

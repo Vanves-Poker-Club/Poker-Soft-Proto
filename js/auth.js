@@ -1,5 +1,95 @@
 const STORAGE_CLUB_PASSWORD_KEY = 'poker_club_password';
+const STORAGE_AUTH_SESSION_KEY = 'poker_auth_session_12h_v1';
+const STORAGE_THEME_KEY = 'poker_theme_mode_v1';
+
+const APP_SCRIPT_URLS = [
+    'js/state.js?v=8',
+    'js/queue.js?v=7',
+    'js/inscriptions.js?v=7',
+    'js/tables.js?v=9',
+    'js/live.js?v=10',
+    'js/classement.js?v=5',
+    'js/app.js?v=12'
+];
+
+let scriptUrl = "";
+let sheetUrl = "";
+let gidClassementMTT = "";
+let gidClassementSNG = "";
+let configLoadedPromise = null;
+
+let sessionToken = null;
+let sessionRole = null;
+let sessionExpiresAt = 0;
+let isMaster = false;
+let masterToken = null;
 let isHandlingUnauthorizedSession = false;
+
+let appScriptsLoaded = false;
+let appScriptsLoadingPromise = null;
+let appInitializedOnce = false;
+
+function initGateThemeMode() {
+    let savedMode = 'dark';
+    try {
+        const stored = localStorage.getItem(STORAGE_THEME_KEY);
+        if (stored === 'light' || stored === 'dark') {
+            savedMode = stored;
+        }
+    } catch (e) {}
+    document.body.classList.toggle('theme-light', savedMode === 'light');
+}
+
+function readStoredAuthSession() {
+    try {
+        const raw = localStorage.getItem(STORAGE_AUTH_SESSION_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.token || !parsed.role || !parsed.expiresAt) return null;
+        if (Number(parsed.expiresAt) <= Date.now()) {
+            localStorage.removeItem(STORAGE_AUTH_SESSION_KEY);
+            return null;
+        }
+        return {
+            token: String(parsed.token),
+            role: parsed.role === 'master' ? 'master' : 'spectator',
+            expiresAt: Number(parsed.expiresAt)
+        };
+    } catch (e) {
+        return null;
+    }
+}
+
+function writeStoredAuthSession(role, token, expiresAt) {
+    const exp = Number(expiresAt) || (Date.now() + 12 * 60 * 60 * 1000);
+    const normalizedRole = role === 'master' ? 'master' : 'spectator';
+    const sessionObj = {
+        role: normalizedRole,
+        token: String(token),
+        expiresAt: exp
+    };
+    try {
+        localStorage.setItem(STORAGE_AUTH_SESSION_KEY, JSON.stringify(sessionObj));
+    } catch (e) {}
+    sessionToken = sessionObj.token;
+    sessionRole = sessionObj.role;
+    sessionExpiresAt = sessionObj.expiresAt;
+    isMaster = (sessionObj.role === 'master');
+    masterToken = isMaster ? sessionObj.token : null;
+}
+
+function clearStoredAuthSession() {
+    try {
+        localStorage.removeItem(STORAGE_AUTH_SESSION_KEY);
+        sessionStorage.removeItem('poker_is_master');
+        sessionStorage.removeItem('poker_master_token');
+    } catch (e) {}
+    sessionToken = null;
+    sessionRole = null;
+    sessionExpiresAt = 0;
+    isMaster = false;
+    masterToken = null;
+}
 
 function getStoredClubPassword() {
     try {
@@ -25,7 +115,14 @@ function clearStoredClubPassword() {
 
 function hasValidSession12h() {
     const sess = readStoredAuthSession();
-    if (!sess) return false;
+    if (!sess) {
+        sessionToken = null;
+        sessionRole = null;
+        sessionExpiresAt = 0;
+        isMaster = false;
+        masterToken = null;
+        return false;
+    }
     sessionToken = sess.token;
     sessionRole = sess.role;
     sessionExpiresAt = sess.expiresAt;
@@ -39,12 +136,156 @@ function getAuthTokenForRequests() {
     return sessionToken;
 }
 
-function showLoginGate(defaultMode = 'spectator', errorMessage = '') {
-    if (globalSyncTimer) {
+function ensureAppConfigLoaded() {
+    if (scriptUrl) return Promise.resolve();
+    if (configLoadedPromise) return configLoadedPromise;
+
+    configLoadedPromise = fetch('config.json')
+        .then(res => {
+            if (!res.ok) throw new Error("Fichier config.json introuvable.");
+            return res.json();
+        })
+        .then(config => {
+            scriptUrl = config.scriptUrl || "";
+            sheetUrl = config.sheetUrl || "";
+            gidClassementMTT = config.gidClassementMTT || "";
+            gidClassementSNG = config.gidClassementSNG || "";
+            if (!scriptUrl) {
+                throw new Error("Propriété scriptUrl manquante dans config.json.");
+            }
+            if (typeof updateDetailClassementLinks === 'function') {
+                updateDetailClassementLinks();
+            }
+        })
+        .catch(err => {
+            configLoadedPromise = null;
+            throw err;
+        });
+
+    return configLoadedPromise;
+}
+
+function loadSingleScript(src) {
+    return new Promise((resolve, reject) => {
+        const existing = document.querySelector(`script[data-app-src="${src}"]`);
+        if (existing) {
+            if (existing.dataset.loaded === '1') {
+                resolve();
+                return;
+            }
+            existing.addEventListener('load', () => resolve(), { once: true });
+            existing.addEventListener('error', () => reject(new Error(`Impossible de charger ${src}`)), { once: true });
+            return;
+        }
+
+        const script = document.createElement('script');
+        script.src = src;
+        script.async = false;
+        script.dataset.appSrc = src;
+        script.onload = () => {
+            script.dataset.loaded = '1';
+            resolve();
+        };
+        script.onerror = () => reject(new Error(`Impossible de charger ${src}`));
+        document.body.appendChild(script);
+    });
+}
+
+async function ensureAppScriptsLoaded() {
+    if (!hasValidSession12h()) {
+        throw new Error("Session non authentifiée.");
+    }
+    if (appScriptsLoaded) {
+        return;
+    }
+    if (!appScriptsLoadingPromise) {
+        appScriptsLoadingPromise = (async () => {
+            for (const src of APP_SCRIPT_URLS) {
+                await loadSingleScript(src);
+            }
+            appScriptsLoaded = true;
+        })().catch(err => {
+            appScriptsLoadingPromise = null;
+            throw err;
+        });
+    }
+    await appScriptsLoadingPromise;
+}
+
+function setAppShellVisibility(visible) {
+    const shell = document.getElementById('app-shell');
+    if (shell) {
+        shell.classList.toggle('hidden', !visible);
+    }
+}
+
+function stopBackgroundLoopsIfPresent() {
+    if (typeof globalSyncTimer !== 'undefined' && globalSyncTimer) {
         clearInterval(globalSyncTimer);
         globalSyncTimer = null;
+    }
+    if (typeof currentGlobalSyncIntervalMs !== 'undefined') {
         currentGlobalSyncIntervalMs = null;
     }
+    if (typeof retryQueueTimer !== 'undefined' && retryQueueTimer) {
+        clearInterval(retryQueueTimer);
+        retryQueueTimer = null;
+    }
+    if (typeof chronoTimer !== 'undefined' && chronoTimer) {
+        clearInterval(chronoTimer);
+        chronoTimer = null;
+    }
+}
+
+async function activateAuthenticatedApp({ reloadData = true } = {}) {
+    if (!hasValidSession12h()) {
+        showLoginGate('spectator', '');
+        return;
+    }
+
+    setAppShellVisibility(true);
+    hideLoginGate();
+
+    const loader = document.getElementById('global-loader');
+    if (loader && reloadData) {
+        loader.style.display = 'flex';
+    }
+
+    try {
+        await ensureAppConfigLoaded();
+        await ensureAppScriptsLoaded();
+
+        if (!appInitializedOnce && typeof initAuthenticatedApp === 'function') {
+            appInitializedOnce = true;
+            initAuthenticatedApp();
+        }
+
+        if (typeof mettreAJourBoutonMasterUI === 'function') {
+            mettreAJourBoutonMasterUI();
+        }
+
+        if (reloadData) {
+            if (typeof flushPendingQueue === 'function') {
+                flushPendingQueue();
+            }
+            if (typeof loadDataFromSheet === 'function') {
+                loadDataFromSheet();
+            }
+        } else if (loader) {
+            loader.style.display = 'none';
+        }
+    } catch (err) {
+        console.error("Erreur lors du chargement de l'application :", err);
+        if (loader) {
+            loader.style.display = 'flex';
+            loader.innerHTML = `<div style="color:#f43f5e; text-align:center; padding:2rem;">Erreur de chargement de l'application.<br><br>${err.message}</div>`;
+        }
+    }
+}
+
+function showLoginGate(defaultMode = 'spectator', errorMessage = '') {
+    stopBackgroundLoopsIfPresent();
+    setAppShellVisibility(false);
 
     const loader = document.getElementById('global-loader');
     if (loader) loader.style.display = 'none';
@@ -123,15 +364,13 @@ async function submitGateSpectatorLogin() {
         if (errEl) errEl.innerText = "Veuillez saisir le code secret du club.";
         return;
     }
-    if (!scriptUrl) {
-        if (errEl) errEl.innerText = "Configuration scriptUrl manquante.";
-        return;
-    }
 
     if (btn) btn.disabled = true;
     if (errEl) errEl.innerText = "Connexion en cours...";
 
     try {
+        await ensureAppConfigLoaded();
+
         const res = await fetch(scriptUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -146,12 +385,7 @@ async function submitGateSpectatorLogin() {
             writeStoredAuthSession("spectator", result.token, result.expiresAt);
             setStoredClubPassword(pwdSaisi);
             if (inputPwd) inputPwd.value = '';
-            hideLoginGate();
-            mettreAJourBoutonMasterUI();
-            const loader = document.getElementById('global-loader');
-            if (loader) loader.style.display = 'flex';
-            flushPendingQueue();
-            loadDataFromSheet();
+            await activateAuthenticatedApp({ reloadData: true });
         } else {
             if (errEl) errEl.innerText = (result && result.message) || "Code secret du club incorrect.";
         }
@@ -176,15 +410,13 @@ async function submitGateMasterLogin() {
         if (errEl) errEl.innerText = "Veuillez remplir l'identifiant et le mot de passe.";
         return;
     }
-    if (!scriptUrl) {
-        if (errEl) errEl.innerText = "Configuration scriptUrl manquante.";
-        return;
-    }
 
     if (btn) btn.disabled = true;
     if (errEl) errEl.innerText = "Authentification Directeur...";
 
     try {
+        await ensureAppConfigLoaded();
+
         const res = await fetch(scriptUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -199,12 +431,7 @@ async function submitGateMasterLogin() {
         if (result && result.status === "success" && result.token) {
             writeStoredAuthSession("master", result.token, result.expiresAt);
             if (inputPwd) inputPwd.value = '';
-            hideLoginGate();
-            mettreAJourBoutonMasterUI();
-            const loader = document.getElementById('global-loader');
-            if (loader) loader.style.display = 'flex';
-            flushPendingQueue();
-            loadDataFromSheet();
+            await activateAuthenticatedApp({ reloadData: true });
         } else {
             if (errEl) errEl.innerText = (result && result.message) || "Identifiant ou mot de passe incorrect.";
         }
@@ -224,7 +451,9 @@ function handleUnauthorizedSession(reasonMessage) {
         if (typeof clearPendingRequests === 'function') {
             clearPendingRequests();
         }
-        mettreAJourBoutonMasterUI();
+        if (typeof mettreAJourBoutonMasterUI === 'function') {
+            mettreAJourBoutonMasterUI();
+        }
         showLoginGate('spectator', reasonMessage || "Votre session a expiré. Veuillez vous reconnecter.");
     } finally {
         setTimeout(() => {
@@ -240,7 +469,6 @@ async function deconnecterSession12h() {
     if (typeof clearPendingRequests === 'function') {
         clearPendingRequests();
     }
-    mettreAJourBoutonMasterUI();
     showLoginGate('spectator', '');
 
     if (scriptUrl && tok) {
@@ -336,7 +564,7 @@ function gererBoutonMaster() {
     if (isMaster) {
         if (confirm("Voulez-vous repasser en mode Joueur ?")) {
             if (sessionToken) {
-                writeStoredAuthSession("spectator", sessionToken, sessionExpiresAt || (Date.now() + SESSION_DURATION_MS));
+                writeStoredAuthSession("spectator", sessionToken, sessionExpiresAt || (Date.now() + 12 * 60 * 60 * 1000));
             } else {
                 clearStoredAuthSession();
             }
@@ -357,7 +585,7 @@ function fermerModalLogin() {
 
 function demanderMotDePasseClubAsync(forcePrompt = false) {
     if (hasValidSession12h() && !forcePrompt) {
-        return Promise.resolve(getStoredClubPassword() || "__SESSION_12H__");
+        return Promise.resolve(getStoredClubPassword() || "__SESSION_ACTIVE__");
     }
 
     return new Promise((resolve) => {
@@ -405,6 +633,7 @@ async function soumettreModalClub() {
     }
 
     try {
+        await ensureAppConfigLoaded();
         const response = await fetch(scriptUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -428,3 +657,13 @@ async function soumettreModalClub() {
         alert("Erreur de communication avec le serveur.");
     }
 }
+
+window.addEventListener('DOMContentLoaded', () => {
+    initGateThemeMode();
+    bindGateEnterKeysOnce();
+    if (hasValidSession12h()) {
+        activateAuthenticatedApp({ reloadData: true });
+    } else {
+        showLoginGate('spectator', '');
+    }
+});
