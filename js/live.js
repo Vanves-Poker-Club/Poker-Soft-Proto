@@ -320,7 +320,7 @@ function marquerAlerteCompris() {
     alertBox.className = "alert live-consignes-box";
     eqSpan.innerText = "OK";
     eqSpan.style.color = "";
-    addLiveHistoryEntry('info', 'Consigne de mouvement acquittée par le Master.');
+    addLiveHistoryEntry('info', 'Consigne de mouvement acquittée par le Directeur.');
     saveGameStateToSheet();
 }
 
@@ -867,7 +867,7 @@ function changeLevelBy(delta, resetTime) {
 async function eliminerJoueur(joueurParam) {
     if (typeof hasValidSession12h === 'function' && !hasValidSession12h()) {
         if (typeof showLoginGate === 'function') {
-            showLoginGate('spectator', 'Votre session de 12 heures a expiré. Veuillez vous reconnecter.');
+            showLoginGate('spectator', 'Votre session a expiré. Veuillez vous reconnecter.');
         }
         return;
     }

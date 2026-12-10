@@ -258,7 +258,7 @@ function repartirTablesRecalculees(listeJoueurs) {
 async function genererTables() {
     if (typeof hasValidSession12h === 'function' && !hasValidSession12h()) {
         if (typeof showLoginGate === 'function') {
-            showLoginGate('master', 'Votre session de 12 heures a expiré. Veuillez vous reconnecter.');
+            showLoginGate('master', 'Votre session a expiré. Veuillez vous reconnecter.');
         }
         return;
     }

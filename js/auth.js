@@ -156,7 +156,7 @@ async function submitGateSpectatorLogin() {
             if (errEl) errEl.innerText = (result && result.message) || "Code secret du club incorrect.";
         }
     } catch (err) {
-        console.error("Erreur login spectateur:", err);
+        console.error("Erreur login joueur:", err);
         if (errEl) errEl.innerText = "Erreur de communication avec le serveur.";
     } finally {
         if (btn) btn.disabled = false;
@@ -182,7 +182,7 @@ async function submitGateMasterLogin() {
     }
 
     if (btn) btn.disabled = true;
-    if (errEl) errEl.innerText = "Authentification Master...";
+    if (errEl) errEl.innerText = "Authentification Directeur...";
 
     try {
         const res = await fetch(scriptUrl, {
@@ -209,7 +209,7 @@ async function submitGateMasterLogin() {
             if (errEl) errEl.innerText = (result && result.message) || "Identifiant ou mot de passe incorrect.";
         }
     } catch (err) {
-        console.error("Erreur login master:", err);
+        console.error("Erreur login directeur:", err);
         if (errEl) errEl.innerText = "Erreur de communication avec le serveur.";
     } finally {
         if (btn) btn.disabled = false;
@@ -225,7 +225,7 @@ function handleUnauthorizedSession(reasonMessage) {
             clearPendingRequests();
         }
         mettreAJourBoutonMasterUI();
-        showLoginGate('spectator', reasonMessage || "Votre session de 12 heures a expiré. Veuillez vous reconnecter.");
+        showLoginGate('spectator', reasonMessage || "Votre session a expiré. Veuillez vous reconnecter.");
     } finally {
         setTimeout(() => {
             isHandlingUnauthorizedSession = false;
@@ -256,7 +256,7 @@ async function deconnecterSession12h() {
 
 function checkMastershipBeforeAction() {
     if (!hasValidSession12h() || !isMaster) {
-        alert("⚠️ Action refusée : Vous devez être connecté en mode Master (valable 12h).");
+        alert("⚠️ Action refusée : Vous devez être connecté en mode Directeur.");
         return false;
     }
     return true;
@@ -318,11 +318,11 @@ function mettreAJourBoutonMasterUI() {
     }
 
     if (isMaster) {
-        btnMaster.innerText = "👑 Master (Actif)";
+        btnMaster.innerText = "👑 Directeur (Actif)";
         btnMaster.style.backgroundColor = "#059669";
         lockLiveInterfaceForSpectator(false);
     } else {
-        btnMaster.innerText = "👑 Connexion Master";
+        btnMaster.innerText = "👑 Connexion Directeur";
         btnMaster.style.backgroundColor = "#7c3aed";
         lockLiveInterfaceForSpectator(true);
     }
@@ -334,7 +334,7 @@ function mettreAJourBoutonMasterUI() {
 
 function gererBoutonMaster() {
     if (isMaster) {
-        if (confirm("Voulez-vous repasser en mode Spectateur (session 12h conservée) ?")) {
+        if (confirm("Voulez-vous repasser en mode Joueur ?")) {
             if (sessionToken) {
                 writeStoredAuthSession("spectator", sessionToken, sessionExpiresAt || (Date.now() + SESSION_DURATION_MS));
             } else {
