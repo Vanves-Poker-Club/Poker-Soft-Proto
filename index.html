@@ -17,36 +17,96 @@
         <div>Chargement de la configuration et des données...</div>
     </div>
 
-    <div id="auth-gate" class="modal-overlay hidden" style="z-index: 9990;">
-        <div class="modal-box" style="max-width: 420px; width: 92%;">
-            <div style="display:flex; align-items:center; gap:0.65rem; margin-bottom:0.75rem;">
-                <img src="assets/logo-club.jpg" alt="Logo du club" class="club-logo" style="width:40px; height:40px; border-radius:50%;">
+    <div id="auth-gate" class="modal-overlay hidden" style="z-index: 9990; overflow-y: auto; padding: 1rem;">
+        <div class="modal-box" style="max-width: 460px; width: 95%; margin: auto;">
+            <div style="display:flex; align-items:center; gap:0.65rem; margin-bottom:0.85rem;">
+                <img src="assets/logo-club.jpg" alt="Logo du club" class="club-logo" style="width:42px; height:42px; border-radius:50%;">
                 <div>
-                    <h3 style="margin:0;">Connexion au Club</h3>
-                    <div class="muted-text" style="font-size:0.78rem;">Accès sécurisé au club</div>
+                    <h3 style="margin:0;">Vanves Poker Club</h3>
+                    <div class="muted-text" style="font-size:0.78rem;">Espace membres sécurisé</div>
                 </div>
             </div>
 
-            <div style="display:flex; gap:0.5rem; margin-bottom:1rem;">
-                <button type="button" id="gate-tab-spectator" onclick="switchLoginGateMode('spectator')" class="btn-green" style="flex:1; margin:0; padding:0.5rem; font-size:0.875rem;">👀 Joueur</button>
-                <button type="button" id="gate-tab-master" onclick="switchLoginGateMode('master')" style="flex:1; margin:0; padding:0.5rem; font-size:0.875rem; background:#334155; color:white;">👑 Directeur</button>
+            <div id="gate-mode-tabs" style="display:flex; gap:0.5rem; margin-bottom:1rem;">
+                <button type="button" id="gate-tab-login" onclick="switchAuthGateView('login')" class="btn-green" style="flex:1; margin:0; padding:0.5rem; font-size:0.875rem;">🔑 Connexion</button>
+                <button type="button" id="gate-tab-register" onclick="switchAuthGateView('register')" style="flex:1; margin:0; padding:0.5rem; font-size:0.875rem; background:#334155; color:white;">✨ Créer un compte</button>
             </div>
 
-            <div id="gate-panel-spectator">
-                <label for="gate-club-password">Code secret du club :</label>
-                <input type="password" id="gate-club-password" placeholder="••••••••" autocomplete="current-password">
-                <div class="modal-buttons" style="margin-top:1rem;">
-                    <button type="button" id="gate-btn-submit-spectator" onclick="submitGateSpectatorLogin()" class="btn-green" style="width:100%; padding:0.6rem 1rem;">Accéder</button>
+            <div id="gate-panel-login">
+                <label for="gate-login-identifier">Pseudo ou Adresse e-mail :</label>
+                <input type="text" id="gate-login-identifier" placeholder="Votre pseudo ou e-mail" autocomplete="username">
+
+                <label for="gate-login-password">Mot de passe :</label>
+                <input type="password" id="gate-login-password" placeholder="••••••••" autocomplete="current-password">
+
+                <div style="text-align:right; margin-top:-0.35rem; margin-bottom:0.75rem;">
+                    <button type="button" onclick="submitForgotPassword()" style="background:none; border:none; color:#60a5fa; font-size:0.78rem; padding:0; width:auto; margin:0; cursor:pointer; text-decoration:underline;">Mot de passe oublié ?</button>
                 </div>
+
+                <button type="button" id="gate-btn-submit-login" onclick="submitFirebaseLogin()" class="btn-green" style="width:100%; padding:0.65rem 1rem; margin:0;">Se connecter</button>
+
+                <div style="display:flex; align-items:center; gap:0.75rem; margin:0.9rem 0; opacity:0.65;">
+                    <hr style="flex:1; border:none; border-top:1px solid currentColor;">
+                    <span style="font-size:0.75rem;">OU</span>
+                    <hr style="flex:1; border:none; border-top:1px solid currentColor;">
+                </div>
+
+                <button type="button" id="gate-btn-google" onclick="submitFirebaseGoogleLogin()" style="width:100%; padding:0.6rem 1rem; margin:0; background:#ffffff; color:#1e293b; border:1px solid #cbd5e1; font-weight:600; display:flex; align-items:center; justify-content:center; gap:0.5rem;">
+                    <span>G</span> <span>Continuer avec Google</span>
+                </button>
             </div>
 
-            <div id="gate-panel-master" class="hidden">
-                <label for="gate-master-user">Identifiant :</label>
-                <input type="text" id="gate-master-user" placeholder="Nom d'utilisateur" autocomplete="username">
-                <label for="gate-master-password">Mot de passe Directeur :</label>
-                <input type="password" id="gate-master-password" placeholder="••••••••" autocomplete="current-password">
-                <div class="modal-buttons" style="margin-top:1rem;">
-                    <button type="button" id="gate-btn-submit-master" onclick="submitGateMasterLogin()" class="btn-purple" style="width:100%; padding:0.6rem 1rem;">Connexion Directeur</button>
+            <div id="gate-panel-register" class="hidden">
+                <div id="gate-google-onboarding-banner" class="alert hidden" style="margin-bottom:0.75rem; font-size:0.8rem;">
+                    Compte Google connecté (<strong id="gate-google-email-label"></strong>). Finalisez votre inscription au club :
+                </div>
+
+                <label for="gate-reg-club-code">Code Club (mot de passe du club) * :</label>
+                <input type="password" id="gate-reg-club-code" placeholder="Code secret fourni par le club" autocomplete="off">
+
+                <label for="gate-reg-pseudo-select">Pseudo au club * :</label>
+                <select id="gate-reg-pseudo-select" onchange="onRegPseudoSelectChange()">
+                    <option value="">Chargement des pseudos du club...</option>
+                </select>
+
+                <div id="gate-reg-pseudo-custom-wrap" class="hidden">
+                    <label for="gate-reg-pseudo-custom">Saisir votre nouveau pseudo * :</label>
+                    <input type="text" id="gate-reg-pseudo-custom" placeholder="Ex: PhilIvey92" autocomplete="nickname">
+                </div>
+
+                <div class="grid-2" style="gap:0.5rem;">
+                    <div>
+                        <label for="gate-reg-prenom">Prénom * :</label>
+                        <input type="text" id="gate-reg-prenom" placeholder="Prénom" autocomplete="given-name">
+                    </div>
+                    <div>
+                        <label for="gate-reg-nom">Nom * :</label>
+                        <input type="text" id="gate-reg-nom" placeholder="Nom" autocomplete="family-name">
+                    </div>
+                </div>
+
+                <label for="gate-reg-phone">Numéro de téléphone * :</label>
+                <input type="tel" id="gate-reg-phone" placeholder="06 12 34 56 78" autocomplete="tel">
+
+                <div id="gate-reg-email-password-fields">
+                    <label for="gate-reg-email">Adresse e-mail * :</label>
+                    <input type="email" id="gate-reg-email" placeholder="prenom.nom@exemple.fr" autocomplete="email">
+
+                    <div class="grid-2" style="gap:0.5rem;">
+                        <div>
+                            <label for="gate-reg-password">Mot de passe (6 car. min) * :</label>
+                            <input type="password" id="gate-reg-password" placeholder="••••••••" autocomplete="new-password">
+                        </div>
+                        <div>
+                            <label for="gate-reg-password-confirm">Confirmation * :</label>
+                            <input type="password" id="gate-reg-password-confirm" placeholder="••••••••" autocomplete="new-password">
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:flex; gap:0.5rem; margin-top:0.85rem;">
+                    <button type="button" id="gate-btn-cancel-google" onclick="cancelPendingGoogleOnboarding()" class="hidden" style="width:auto; padding:0.6rem 0.9rem; margin:0; background:#475569; color:white;">Annuler</button>
+                    <button type="button" id="gate-btn-submit-register" onclick="submitFirebaseRegister()" class="btn-green" style="flex:1; padding:0.65rem 1rem; margin:0;">Valider et créer mon compte</button>
                 </div>
             </div>
 
@@ -56,7 +116,7 @@
 
     <div id="app-shell" class="hidden">
         <div id="spectator-banner">
-            👀 MODE JOUEUR : Vous visualisez le tournoi en direct (vous pouvez déclarer l'élimination d'un joueur avec le code du club).
+            👀 MODE JOUEUR (<span id="connected-player-label">Membre</span>) : Vous visualisez le tournoi en direct et pouvez gérer les inscriptions.
         </div>
 
         <header>
@@ -72,7 +132,8 @@
                 <button type="button" onclick="switchTab('classement')" id="btn-classement" class="btn-tab">Classement Tournoi</button>
                 <button type="button" onclick="switchTab('mtt')" id="btn-mtt" class="btn-tab">Classement MTT</button>
                 <button type="button" onclick="switchTab('sng')" id="btn-sng" class="btn-tab">Classement SNG</button>
-                <button type="button" onclick="gererBoutonMaster()" id="btn-master-toggle" class="btn-tab btn-purple" title="S'authentifier ou se déconnecter du mode Directeur">👑 Directeur</button>
+                <button type="button" onclick="switchTab('membres')" id="btn-membres" class="btn-tab hidden" title="Fiches personnelles des membres (Directeur uniquement)">👥 Membres</button>
+                <button type="button" onclick="gererBoutonMaster()" id="btn-master-toggle" class="btn-tab btn-purple" title="Statut Directeur">👑 Directeur</button>
                 <button type="button" onclick="deconnecterSession12h()" id="btn-logout-session" class="btn-tab" title="Se déconnecter">🚪 Déco</button>
                 <button type="button" onclick="toggleThemeMode()" id="btn-theme-toggle" class="btn-tab btn-theme" title="Basculer entre le mode Nuit et le mode Jour">☀️ Jour</button>
             </div>
@@ -238,9 +299,22 @@
                     </div>
                 </div>
             </section>
+
+            <section id="tab-membres" class="hidden">
+                <div class="card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
+                        <h2 class="section-heading" style="margin:0; font-size:1.125rem;">👥 Répertoire Privé des Membres (Directeur)</h2>
+                        <button type="button" onclick="chargerMembresFirestoreAdmin()" class="btn-blue" style="width:auto; padding:0.4rem 0.85rem; margin:0; font-size:0.82rem;">🔄 Actualiser</button>
+                    </div>
+                    <p class="muted-text" style="font-size:0.8rem; margin-top:0;">Coordonnées personnelles protégées par les règles Firestore et visibles uniquement par le Directeur.</p>
+                    <div id="membres-admin-container">
+                        <p class="muted-text">Chargement des membres...</p>
+                    </div>
+                </div>
+            </section>
         </main>
     </div>
 
-    <script src="js/auth.js?v=8"></script>
+    <script src="js/auth.js?v=9"></script>
 </body>
 </html>

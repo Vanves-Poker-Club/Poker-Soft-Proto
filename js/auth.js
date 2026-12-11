@@ -1,6 +1,7 @@
 const STORAGE_CLUB_PASSWORD_KEY = 'poker_club_password';
 const STORAGE_AUTH_SESSION_KEY = 'poker_auth_session_12h_v1';
 const STORAGE_THEME_KEY = 'poker_theme_mode_v1';
+const FIREBASE_SDK_VERSION = '10.14.1';
 
 const APP_SCRIPT_URLS = [
     'js/state.js?v=8',
@@ -9,14 +10,26 @@ const APP_SCRIPT_URLS = [
     'js/tables.js?v=9',
     'js/live.js?v=10',
     'js/classement.js?v=5',
-    'js/app.js?v=12'
+    'js/app.js?v=13'
 ];
 
 let scriptUrl = "";
 let sheetUrl = "";
 let gidClassementMTT = "";
 let gidClassementSNG = "";
+let firebaseConfig = null;
 let configLoadedPromise = null;
+
+let firebaseModules = null;
+let firebaseApp = null;
+let firebaseAuth = null;
+let firebaseDb = null;
+let firebaseInitPromise = null;
+
+let currentFirebaseUser = null;
+let currentUserPseudo = "";
+let trueFirebaseRole = "player";
+let pendingGoogleUser = null;
 
 let sessionToken = null;
 let sessionRole = null;
@@ -53,6 +66,8 @@ function readStoredAuthSession() {
         return {
             token: String(parsed.token),
             role: parsed.role === 'master' ? 'master' : 'spectator',
+            pseudo: parsed.pseudo ? String(parsed.pseudo) : "",
+            trueRole: parsed.trueRole ? String(parsed.trueRole) : (parsed.role === 'master' ? 'master' : 'player'),
             expiresAt: Number(parsed.expiresAt)
         };
     } catch (e) {
@@ -60,11 +75,16 @@ function readStoredAuthSession() {
     }
 }
 
-function writeStoredAuthSession(role, token, expiresAt) {
+function writeStoredAuthSession(role, token, expiresAt, meta = {}) {
     const exp = Number(expiresAt) || (Date.now() + 12 * 60 * 60 * 1000);
     const normalizedRole = role === 'master' ? 'master' : 'spectator';
+    const pseudo = meta.pseudo !== undefined ? String(meta.pseudo) : currentUserPseudo;
+    const tr = meta.trueRole !== undefined ? String(meta.trueRole) : (trueFirebaseRole || (normalizedRole === 'master' ? 'master' : 'player'));
+
     const sessionObj = {
         role: normalizedRole,
+        trueRole: tr,
+        pseudo: pseudo,
         token: String(token),
         expiresAt: exp
     };
@@ -74,6 +94,8 @@ function writeStoredAuthSession(role, token, expiresAt) {
     sessionToken = sessionObj.token;
     sessionRole = sessionObj.role;
     sessionExpiresAt = sessionObj.expiresAt;
+    currentUserPseudo = pseudo;
+    trueFirebaseRole = tr;
     isMaster = (sessionObj.role === 'master');
     masterToken = isMaster ? sessionObj.token : null;
 }
@@ -87,6 +109,8 @@ function clearStoredAuthSession() {
     sessionToken = null;
     sessionRole = null;
     sessionExpiresAt = 0;
+    currentUserPseudo = "";
+    trueFirebaseRole = "player";
     isMaster = false;
     masterToken = null;
 }
@@ -126,6 +150,8 @@ function hasValidSession12h() {
     sessionToken = sess.token;
     sessionRole = sess.role;
     sessionExpiresAt = sess.expiresAt;
+    currentUserPseudo = sess.pseudo || currentUserPseudo;
+    trueFirebaseRole = sess.trueRole || trueFirebaseRole;
     isMaster = (sess.role === 'master');
     masterToken = isMaster ? sess.token : null;
     return true;
@@ -137,7 +163,7 @@ function getAuthTokenForRequests() {
 }
 
 function ensureAppConfigLoaded() {
-    if (scriptUrl) return Promise.resolve();
+    if (scriptUrl && firebaseConfig) return Promise.resolve();
     if (configLoadedPromise) return configLoadedPromise;
 
     configLoadedPromise = fetch('config.json')
@@ -150,8 +176,12 @@ function ensureAppConfigLoaded() {
             sheetUrl = config.sheetUrl || "";
             gidClassementMTT = config.gidClassementMTT || "";
             gidClassementSNG = config.gidClassementSNG || "";
+            firebaseConfig = config.firebase || null;
             if (!scriptUrl) {
                 throw new Error("Propriété scriptUrl manquante dans config.json.");
+            }
+            if (!firebaseConfig || !firebaseConfig.apiKey || !firebaseConfig.projectId) {
+                throw new Error("Configuration Firebase manquante dans config.json.");
             }
             if (typeof updateDetailClassementLinks === 'function') {
                 updateDetailClassementLinks();
@@ -163,6 +193,46 @@ function ensureAppConfigLoaded() {
         });
 
     return configLoadedPromise;
+}
+
+async function ensureFirebaseInitialized() {
+    if (firebaseAuth && firebaseDb && firebaseModules) return;
+    if (firebaseInitPromise) return firebaseInitPromise;
+
+    firebaseInitPromise = (async () => {
+        await ensureAppConfigLoaded();
+
+        const [appMod, authMod, fsMod] = await Promise.all([
+            import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app.js`),
+            import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth.js`),
+            import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-firestore.js`)
+        ]);
+
+        firebaseModules = { ...appMod, ...authMod, ...fsMod };
+        firebaseApp = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(firebaseConfig);
+        firebaseAuth = authMod.getAuth(firebaseApp);
+        firebaseDb = fsMod.getFirestore(firebaseApp);
+    })().catch(err => {
+        firebaseInitPromise = null;
+        throw err;
+    });
+
+    return firebaseInitPromise;
+}
+
+function normalizePseudoKey(str) {
+    return String(str || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+}
+
+function setGateError(msg, isSuccess = false) {
+    const errEl = document.getElementById('gate-error-msg');
+    if (!errEl) return;
+    errEl.style.color = isSuccess ? '#10b981' : '#f43f5e';
+    errEl.innerText = msg || '';
 }
 
 function loadSingleScript(src) {
@@ -237,9 +307,59 @@ function stopBackgroundLoopsIfPresent() {
     }
 }
 
+async function exchangeFirebaseUserForAppSession(user, forceRefreshToken = false) {
+    await ensureFirebaseInitialized();
+    const { doc, getDoc } = firebaseModules;
+
+    const pubSnap = await getDoc(doc(firebaseDb, 'publicProfiles', user.uid));
+    if (!pubSnap.exists()) {
+        return { needsOnboarding: true };
+    }
+
+    const pubData = pubSnap.data() || {};
+    if (pubData.active === false) {
+        throw new Error("Ce compte est désactivé. Contactez le Directeur du club.");
+    }
+
+    const idToken = await user.getIdToken(forceRefreshToken);
+    const res = await fetch(scriptUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+            action: "loginFirebase",
+            idToken: idToken,
+            projectId: firebaseConfig.projectId,
+			apiKey: firebaseConfig.apiKey
+        })
+    });
+    const result = await res.json();
+
+    if (!result || result.status !== "success" || !result.token) {
+        if (result && result.code === "PROFILE_INCOMPLETE") {
+            return { needsOnboarding: true };
+        }
+        throw new Error((result && result.message) || "Impossible d'ouvrir la session serveur.");
+    }
+
+    const firestoreRole = (pubData.role === 'master') ? 'master' : 'player';
+    const sessionAppRole = (result.role === 'master') ? 'master' : 'spectator';
+    const pseudo = pubData.pseudo || result.pseudo || user.displayName || user.email || "Joueur";
+
+    currentFirebaseUser = user;
+    trueFirebaseRole = firestoreRole;
+    currentUserPseudo = pseudo;
+
+    writeStoredAuthSession(sessionAppRole, result.token, result.expiresAt, {
+        pseudo: pseudo,
+        trueRole: firestoreRole
+    });
+
+    return { needsOnboarding: false, role: sessionAppRole, pseudo: pseudo };
+}
+
 async function activateAuthenticatedApp({ reloadData = true } = {}) {
     if (!hasValidSession12h()) {
-        showLoginGate('spectator', '');
+        showLoginGate('login', '');
         return;
     }
 
@@ -283,7 +403,7 @@ async function activateAuthenticatedApp({ reloadData = true } = {}) {
     }
 }
 
-function showLoginGate(defaultMode = 'spectator', errorMessage = '') {
+function showLoginGate(defaultView = 'login', errorMessage = '') {
     stopBackgroundLoopsIfPresent();
     setAppShellVisibility(false);
 
@@ -293,153 +413,477 @@ function showLoginGate(defaultMode = 'spectator', errorMessage = '') {
     const gate = document.getElementById('auth-gate');
     if (gate) gate.classList.remove('hidden');
 
-    switchLoginGateMode(defaultMode);
-
-    const errEl = document.getElementById('gate-error-msg');
-    if (errEl) errEl.innerText = errorMessage || '';
+    switchAuthGateView(defaultView === 'register' ? 'register' : 'login');
+    setGateError(errorMessage || '');
 }
 
 function hideLoginGate() {
     const gate = document.getElementById('auth-gate');
     if (gate) gate.classList.add('hidden');
-    const errEl = document.getElementById('gate-error-msg');
-    if (errEl) errEl.innerText = '';
+    setGateError('');
 }
 
-function switchLoginGateMode(mode) {
-    const isMasterMode = (mode === 'master');
-    const tabSpec = document.getElementById('gate-tab-spectator');
-    const tabMast = document.getElementById('gate-tab-master');
-    const panelSpec = document.getElementById('gate-panel-spectator');
-    const panelMast = document.getElementById('gate-panel-master');
+function switchAuthGateView(view) {
+    const isRegister = (view === 'register');
+    const tabLogin = document.getElementById('gate-tab-login');
+    const tabReg = document.getElementById('gate-tab-register');
+    const panelLogin = document.getElementById('gate-panel-login');
+    const panelReg = document.getElementById('gate-panel-register');
 
-    if (tabSpec) {
-        tabSpec.className = isMasterMode ? '' : 'btn-green';
-        tabSpec.style.backgroundColor = isMasterMode ? '#334155' : '';
-        tabSpec.style.color = '#ffffff';
+    if (tabLogin) {
+        tabLogin.className = isRegister ? '' : 'btn-green';
+        tabLogin.style.backgroundColor = isRegister ? '#334155' : '';
+        tabLogin.style.color = '#ffffff';
     }
-    if (tabMast) {
-        tabMast.className = isMasterMode ? 'btn-purple' : '';
-        tabMast.style.backgroundColor = isMasterMode ? '' : '#334155';
-        tabMast.style.color = '#ffffff';
+    if (tabReg) {
+        tabReg.className = isRegister ? 'btn-green' : '';
+        tabReg.style.backgroundColor = isRegister ? '' : '#334155';
+        tabReg.style.color = '#ffffff';
     }
-    if (panelSpec) panelSpec.classList.toggle('hidden', isMasterMode);
-    if (panelMast) panelMast.classList.toggle('hidden', !isMasterMode);
+    if (panelLogin) panelLogin.classList.toggle('hidden', isRegister);
+    if (panelReg) panelReg.classList.toggle('hidden', !isRegister);
 
-    setTimeout(() => {
-        if (isMasterMode) {
-            const u = document.getElementById('gate-master-user');
-            if (u) u.focus();
-        } else {
-            const p = document.getElementById('gate-club-password');
-            if (p) p.focus();
+    setGateError('');
+
+    if (isRegister) {
+        configureRegistrationFormMode();
+        chargerPseudosDisponiblesPourInscription();
+    } else {
+        setTimeout(() => {
+            const idInput = document.getElementById('gate-login-identifier');
+            if (idInput) idInput.focus();
+        }, 20);
+    }
+}
+
+function configureRegistrationFormMode() {
+    const isGoogleOnboarding = !!pendingGoogleUser;
+    const modeTabs = document.getElementById('gate-mode-tabs');
+    const googleBanner = document.getElementById('gate-google-onboarding-banner');
+    const googleEmailLabel = document.getElementById('gate-google-email-label');
+    const emailPwdBlock = document.getElementById('gate-reg-email-password-fields');
+    const cancelGoogleBtn = document.getElementById('gate-btn-cancel-google');
+
+    if (modeTabs) modeTabs.classList.toggle('hidden', isGoogleOnboarding);
+    if (googleBanner) googleBanner.classList.toggle('hidden', !isGoogleOnboarding);
+    if (googleEmailLabel && pendingGoogleUser) {
+        googleEmailLabel.innerText = pendingGoogleUser.email || '';
+    }
+    if (emailPwdBlock) emailPwdBlock.classList.toggle('hidden', isGoogleOnboarding);
+    if (cancelGoogleBtn) cancelGoogleBtn.classList.toggle('hidden', !isGoogleOnboarding);
+}
+
+async function cancelPendingGoogleOnboarding() {
+    pendingGoogleUser = null;
+    try {
+        await ensureFirebaseInitialized();
+        await firebaseModules.signOut(firebaseAuth);
+    } catch (e) {}
+    configureRegistrationFormMode();
+    switchAuthGateView('login');
+}
+
+function onRegPseudoSelectChange() {
+    const sel = document.getElementById('gate-reg-pseudo-select');
+    const customWrap = document.getElementById('gate-reg-pseudo-custom-wrap');
+    const customInput = document.getElementById('gate-reg-pseudo-custom');
+    if (!sel || !customWrap) return;
+
+    const isCustom = (sel.value === '__CUSTOM__');
+    customWrap.classList.toggle('hidden', !isCustom);
+    if (isCustom && customInput) {
+        customInput.focus();
+    }
+}
+
+async function chargerPseudosDisponiblesPourInscription() {
+    const sel = document.getElementById('gate-reg-pseudo-select');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">Chargement des pseudos disponibles...</option>';
+
+    try {
+        await ensureFirebaseInitialized();
+        const { collection, getDocs } = firebaseModules;
+
+        const [sheetRes, pubSnap] = await Promise.all([
+            fetch(scriptUrl, {
+                method: "POST",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                body: JSON.stringify({ action: "getPublicPlayersPreAuth" })
+            }).then(r => r.json()).catch(() => ({ joueurs: [] })),
+            getDocs(collection(firebaseDb, 'publicProfiles')).catch(() => null)
+        ]);
+
+        const declaredNormalized = new Set();
+        if (pubSnap) {
+            pubSnap.forEach(d => {
+                const data = d.data() || {};
+                if (data.pseudo) declaredNormalized.add(normalizePseudoKey(data.pseudo));
+                if (data.pseudoLower) declaredNormalized.add(normalizePseudoKey(data.pseudoLower));
+            });
         }
-    }, 20);
+
+        const sheetJoueurs = Array.isArray(sheetRes && sheetRes.joueurs) ? sheetRes.joueurs : [];
+        const availablePseudos = sheetJoueurs
+            .map(j => String(j || "").trim())
+            .filter(j => j !== "" && !declaredNormalized.has(normalizePseudoKey(j)))
+            .sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+
+        sel.innerHTML = '<option value="" disabled selected>-- Choisissez votre pseudo ou saisissez-le --</option>';
+        availablePseudos.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p;
+            opt.textContent = p;
+            sel.appendChild(opt);
+        });
+
+        const customOpt = document.createElement('option');
+        customOpt.value = '__CUSTOM__';
+        customOpt.textContent = '✏️ Saisir un nouveau pseudo à la main...';
+        sel.appendChild(customOpt);
+
+        if (availablePseudos.length === 0) {
+            sel.value = '__CUSTOM__';
+        }
+        onRegPseudoSelectChange();
+    } catch (err) {
+        console.error("Erreur chargement pseudos disponibles:", err);
+        sel.innerHTML = '<option value="__CUSTOM__" selected>✏️ Saisir votre pseudo à la main</option>';
+        onRegPseudoSelectChange();
+    }
+}
+
+async function resolveIdentifierToEmail(identifier) {
+    const raw = String(identifier || "").trim();
+    if (!raw) return null;
+    if (raw.includes('@')) return raw;
+
+    await ensureFirebaseInitialized();
+    const { collection, getDocs } = firebaseModules;
+    const targetNorm = normalizePseudoKey(raw);
+
+    try {
+        const snap = await getDocs(collection(firebaseDb, 'publicProfiles'));
+        let foundEmail = null;
+        snap.forEach(d => {
+            if (foundEmail) return;
+            const data = d.data() || {};
+            const pNorm = normalizePseudoKey(data.pseudoLower || data.pseudo);
+            if (pNorm && pNorm === targetNorm && data.loginEmail) {
+                foundEmail = String(data.loginEmail).trim();
+            }
+        });
+        return foundEmail;
+    } catch (err) {
+        if (err && err.code === 'permission-denied') {
+            throw new Error("Connexion par pseudo bloquée par les règles Firestore avant authentification. Connectez-vous avec votre adresse e-mail.");
+        }
+        throw err;
+    }
+}
+
+function formatFirebaseAuthError(err) {
+    const code = (err && err.code) ? String(err.code) : "";
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        return "Pseudo/e-mail ou mot de passe incorrect.";
+    }
+    if (code === 'auth/email-already-in-use') {
+        return "Cette adresse e-mail est déjà associée à un compte. Utilisez l'onglet Connexion.";
+    }
+    if (code === 'auth/weak-password') {
+        return "Le mot de passe doit contenir au moins 6 caractères.";
+    }
+    if (code === 'auth/invalid-email') {
+        return "L'adresse e-mail saisie n'est pas valide.";
+    }
+    if (code === 'auth/popup-closed-by-user') {
+        return "Connexion Google annulée.";
+    }
+    if (code === 'auth/too-many-requests') {
+        return "Trop de tentatives. Réessayez dans quelques minutes.";
+    }
+    return (err && err.message) ? err.message : "Erreur d'authentification.";
+}
+
+async function submitFirebaseLogin() {
+    const identifierInput = document.getElementById('gate-login-identifier');
+    const pwdInput = document.getElementById('gate-login-password');
+    const btn = document.getElementById('gate-btn-submit-login');
+
+    const identifier = identifierInput ? identifierInput.value.trim() : '';
+    const password = pwdInput ? pwdInput.value : '';
+
+    if (!identifier || !password) {
+        setGateError("Veuillez saisir votre pseudo (ou e-mail) et votre mot de passe.");
+        return;
+    }
+
+    if (btn) btn.disabled = true;
+    setGateError("Connexion en cours...");
+
+    try {
+        await ensureFirebaseInitialized();
+        const { signInWithEmailAndPassword } = firebaseModules;
+
+        const emailToUse = await resolveIdentifierToEmail(identifier);
+        if (!emailToUse) {
+            setGateError("Pseudo introuvable. Si c'est votre première visite, utilisez « Créer un compte ».");
+            return;
+        }
+
+        const cred = await signInWithEmailAndPassword(firebaseAuth, emailToUse, password);
+        const sessionRes = await exchangeFirebaseUserForAppSession(cred.user, true);
+
+        if (sessionRes.needsOnboarding) {
+            pendingGoogleUser = cred.user;
+            switchAuthGateView('register');
+            setGateError("Votre compte existe mais votre profil club n'est pas encore complété.");
+            return;
+        }
+
+        if (pwdInput) pwdInput.value = '';
+        await activateAuthenticatedApp({ reloadData: true });
+    } catch (err) {
+        console.error("Erreur login Firebase:", err);
+        setGateError(formatFirebaseAuthError(err));
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function submitFirebaseGoogleLogin() {
+    const btn = document.getElementById('gate-btn-google');
+    if (btn) btn.disabled = true;
+    setGateError("Ouverture de la connexion Google...");
+
+    try {
+        await ensureFirebaseInitialized();
+        const { GoogleAuthProvider, signInWithPopup } = firebaseModules;
+        const provider = new GoogleAuthProvider();
+        const cred = await signInWithPopup(firebaseAuth, provider);
+
+        const sessionRes = await exchangeFirebaseUserForAppSession(cred.user, true);
+        if (sessionRes.needsOnboarding) {
+            pendingGoogleUser = cred.user;
+            switchAuthGateView('register');
+            const nameParts = (cred.user.displayName || "").trim().split(/\s+/);
+            const prenomEl = document.getElementById('gate-reg-prenom');
+            const nomEl = document.getElementById('gate-reg-nom');
+            if (prenomEl && !prenomEl.value && nameParts[0]) prenomEl.value = nameParts[0];
+            if (nomEl && !nomEl.value && nameParts.length > 1) nomEl.value = nameParts.slice(1).join(' ');
+            setGateError("");
+            return;
+        }
+
+        await activateAuthenticatedApp({ reloadData: true });
+    } catch (err) {
+        console.error("Erreur Google Sign-In:", err);
+        setGateError(formatFirebaseAuthError(err));
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function submitForgotPassword() {
+    const identifierInput = document.getElementById('gate-login-identifier');
+    const identifier = identifierInput ? identifierInput.value.trim() : '';
+
+    if (!identifier) {
+        setGateError("Saisissez d'abord votre pseudo ou votre adresse e-mail dans le premier champ.");
+        return;
+    }
+
+    try {
+        await ensureFirebaseInitialized();
+        const { sendPasswordResetEmail } = firebaseModules;
+        const emailToUse = await resolveIdentifierToEmail(identifier);
+        if (!emailToUse) {
+            setGateError("Aucun compte trouvé avec ce pseudo ou cet e-mail.");
+            return;
+        }
+        await sendPasswordResetEmail(firebaseAuth, emailToUse);
+        setGateError(`✅ Un e-mail de réinitialisation a été envoyé à ${emailToUse}.`, true);
+    } catch (err) {
+        console.error("Erreur reset password:", err);
+        setGateError(formatFirebaseAuthError(err));
+    }
+}
+
+async function submitFirebaseRegister() {
+    const btn = document.getElementById('gate-btn-submit-register');
+    const clubCode = (document.getElementById('gate-reg-club-code')?.value || "").trim();
+    const selPseudo = document.getElementById('gate-reg-pseudo-select')?.value || "";
+    const customPseudo = (document.getElementById('gate-reg-pseudo-custom')?.value || "").trim();
+    const prenom = (document.getElementById('gate-reg-prenom')?.value || "").trim();
+    const nom = (document.getElementById('gate-reg-nom')?.value || "").trim();
+    const telephone = (document.getElementById('gate-reg-phone')?.value || "").trim();
+
+    const isGoogleOnboarding = !!pendingGoogleUser;
+    const email = isGoogleOnboarding
+        ? (pendingGoogleUser.email || "").trim()
+        : (document.getElementById('gate-reg-email')?.value || "").trim();
+    const password = document.getElementById('gate-reg-password')?.value || "";
+    const passwordConfirm = document.getElementById('gate-reg-password-confirm')?.value || "";
+
+    const pseudo = (selPseudo === '__CUSTOM__') ? customPseudo : selPseudo.trim();
+
+    if (!clubCode) {
+        setGateError("Veuillez saisir le Code Club.");
+        return;
+    }
+    if (!pseudo) {
+        setGateError("Veuillez sélectionner ou saisir votre pseudo.");
+        return;
+    }
+    if (!prenom || !nom || !telephone) {
+        setGateError("Prénom, Nom et Numéro de téléphone sont obligatoires.");
+        return;
+    }
+    if (!isGoogleOnboarding) {
+        if (!email || !password) {
+            setGateError("Adresse e-mail et mot de passe sont obligatoires.");
+            return;
+        }
+        if (password.length < 6) {
+            setGateError("Le mot de passe doit contenir au moins 6 caractères.");
+            return;
+        }
+        if (password !== passwordConfirm) {
+            setGateError("La confirmation du mot de passe ne correspond pas.");
+            return;
+        }
+    }
+
+    if (btn) btn.disabled = true;
+    setGateError("Vérification du Code Club et création du compte...");
+
+    let createdNewEmailUser = false;
+    try {
+        await ensureFirebaseInitialized();
+        const {
+            createUserWithEmailAndPassword,
+            updateProfile,
+            collection,
+            getDocs,
+            doc,
+            getDoc,
+            setDoc,
+            serverTimestamp,
+            deleteUser
+        } = firebaseModules;
+
+        const verifyRes = await fetch(scriptUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+                action: "verifyClubPassword",
+                clubPassword: clubCode
+            })
+        }).then(r => r.json());
+
+        if (!verifyRes || verifyRes.status !== "success") {
+            setGateError((verifyRes && verifyRes.message) || "Code Club incorrect.");
+            return;
+        }
+
+        const currentUid = (pendingGoogleUser && pendingGoogleUser.uid)
+            || (firebaseAuth && firebaseAuth.currentUser && firebaseAuth.currentUser.uid)
+            || null;
+
+        const targetNorm = normalizePseudoKey(pseudo);
+        const pubSnap = await getDocs(collection(firebaseDb, 'publicProfiles'));
+        let pseudoTaken = false;
+        pubSnap.forEach(d => {
+            if (currentUid && d.id === currentUid) return;
+            const data = d.data() || {};
+            if (normalizePseudoKey(data.pseudoLower || data.pseudo) === targetNorm) {
+                pseudoTaken = true;
+            }
+        });
+        if (pseudoTaken) {
+            setGateError(`Le pseudo « ${pseudo} » est déjà rattaché à un compte. Choisissez-en un autre.`);
+            return;
+        }
+
+        let user = pendingGoogleUser;
+        if (!user) {
+            const cred = await createUserWithEmailAndPassword(firebaseAuth, email, password);
+            user = cred.user;
+            createdNewEmailUser = true;
+        }
+
+        try {
+            await updateProfile(user, { displayName: pseudo });
+        } catch (e) {}
+
+        let existingRole = 'player';
+        if (user && user.uid) {
+            try {
+                const existingSnap = await getDoc(doc(firebaseDb, 'publicProfiles', user.uid));
+                if (existingSnap.exists() && existingSnap.data().role === 'master') {
+                    existingRole = 'master';
+                }
+            } catch (e) {}
+        }
+
+        try {
+            await setDoc(doc(firebaseDb, 'publicProfiles', user.uid), {
+                pseudo: pseudo,
+                pseudoLower: targetNorm,
+                role: existingRole,
+                loginEmail: email,
+                active: true,
+                createdAt: serverTimestamp()
+            }, { merge: true });
+
+            await setDoc(doc(firebaseDb, 'privateProfiles', user.uid), {
+                pseudo: pseudo,
+                prenom: prenom,
+                nom: nom,
+                telephone: telephone,
+                email: email,
+                notes: '',
+                updatedAt: serverTimestamp()
+            }, { merge: true });
+        } catch (fsErr) {
+            if (createdNewEmailUser && user) {
+                try { await deleteUser(user); } catch (e) {}
+            }
+            throw fsErr;
+        }
+
+        pendingGoogleUser = null;
+        setStoredClubPassword(clubCode);
+
+        const sessionRes = await exchangeFirebaseUserForAppSession(user, true);
+        if (sessionRes.needsOnboarding) {
+            setGateError("Profil enregistré dans Firestore, mais Apps Script n'a pas pu le lire (vérifiez le scope datastore et la version déployée).");
+            return;
+        }
+
+        await activateAuthenticatedApp({ reloadData: true });
+    } catch (err) {
+        console.error("Erreur création de compte:", err);
+        setGateError(formatFirebaseAuthError(err));
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 function bindGateEnterKeysOnce() {
-    const pwdClub = document.getElementById('gate-club-password');
-    if (pwdClub && !pwdClub.dataset.boundEnter) {
-        pwdClub.dataset.boundEnter = '1';
-        pwdClub.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') submitGateSpectatorLogin();
+    const pwdLogin = document.getElementById('gate-login-password');
+    if (pwdLogin && !pwdLogin.dataset.boundEnter) {
+        pwdLogin.dataset.boundEnter = '1';
+        pwdLogin.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') submitFirebaseLogin();
         });
     }
-    const pwdMaster = document.getElementById('gate-master-password');
-    if (pwdMaster && !pwdMaster.dataset.boundEnter) {
-        pwdMaster.dataset.boundEnter = '1';
-        pwdMaster.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') submitGateMasterLogin();
+    const pwdRegConfirm = document.getElementById('gate-reg-password-confirm');
+    if (pwdRegConfirm && !pwdRegConfirm.dataset.boundEnter) {
+        pwdRegConfirm.dataset.boundEnter = '1';
+        pwdRegConfirm.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') submitFirebaseRegister();
         });
-    }
-}
-
-async function submitGateSpectatorLogin() {
-    const inputPwd = document.getElementById('gate-club-password');
-    const errEl = document.getElementById('gate-error-msg');
-    const btn = document.getElementById('gate-btn-submit-spectator');
-    const pwdSaisi = inputPwd ? inputPwd.value : '';
-
-    if (!pwdSaisi) {
-        if (errEl) errEl.innerText = "Veuillez saisir le code secret du club.";
-        return;
-    }
-
-    if (btn) btn.disabled = true;
-    if (errEl) errEl.innerText = "Connexion en cours...";
-
-    try {
-        await ensureAppConfigLoaded();
-
-        const res = await fetch(scriptUrl, {
-            method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({
-                action: "loginSpectator",
-                clubPassword: pwdSaisi
-            })
-        });
-        const result = await res.json();
-
-        if (result && result.status === "success" && result.token) {
-            writeStoredAuthSession("spectator", result.token, result.expiresAt);
-            setStoredClubPassword(pwdSaisi);
-            if (inputPwd) inputPwd.value = '';
-            await activateAuthenticatedApp({ reloadData: true });
-        } else {
-            if (errEl) errEl.innerText = (result && result.message) || "Code secret du club incorrect.";
-        }
-    } catch (err) {
-        console.error("Erreur login joueur:", err);
-        if (errEl) errEl.innerText = "Erreur de communication avec le serveur.";
-    } finally {
-        if (btn) btn.disabled = false;
-    }
-}
-
-async function submitGateMasterLogin() {
-    const inputUser = document.getElementById('gate-master-user');
-    const inputPwd = document.getElementById('gate-master-password');
-    const errEl = document.getElementById('gate-error-msg');
-    const btn = document.getElementById('gate-btn-submit-master');
-
-    const userSaisi = inputUser ? inputUser.value.trim() : '';
-    const pwdSaisi = inputPwd ? inputPwd.value : '';
-
-    if (!userSaisi || !pwdSaisi) {
-        if (errEl) errEl.innerText = "Veuillez remplir l'identifiant et le mot de passe.";
-        return;
-    }
-
-    if (btn) btn.disabled = true;
-    if (errEl) errEl.innerText = "Authentification Directeur...";
-
-    try {
-        await ensureAppConfigLoaded();
-
-        const res = await fetch(scriptUrl, {
-            method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({
-                action: "loginMaster",
-                username: userSaisi,
-                password: pwdSaisi
-            })
-        });
-        const result = await res.json();
-
-        if (result && result.status === "success" && result.token) {
-            writeStoredAuthSession("master", result.token, result.expiresAt);
-            if (inputPwd) inputPwd.value = '';
-            await activateAuthenticatedApp({ reloadData: true });
-        } else {
-            if (errEl) errEl.innerText = (result && result.message) || "Identifiant ou mot de passe incorrect.";
-        }
-    } catch (err) {
-        console.error("Erreur login directeur:", err);
-        if (errEl) errEl.innerText = "Erreur de communication avec le serveur.";
-    } finally {
-        if (btn) btn.disabled = false;
     }
 }
 
@@ -454,7 +898,7 @@ function handleUnauthorizedSession(reasonMessage) {
         if (typeof mettreAJourBoutonMasterUI === 'function') {
             mettreAJourBoutonMasterUI();
         }
-        showLoginGate('spectator', reasonMessage || "Votre session a expiré. Veuillez vous reconnecter.");
+        showLoginGate('login', reasonMessage || "Votre session a expiré. Veuillez vous reconnecter.");
     } finally {
         setTimeout(() => {
             isHandlingUnauthorizedSession = false;
@@ -465,11 +909,19 @@ function handleUnauthorizedSession(reasonMessage) {
 async function deconnecterSession12h() {
     if (!confirm("Voulez-vous vous déconnecter et revenir à l'écran de connexion ?")) return;
     const tok = sessionToken;
+    pendingGoogleUser = null;
     clearStoredAuthSession();
+    clearStoredClubPassword();
     if (typeof clearPendingRequests === 'function') {
         clearPendingRequests();
     }
-    showLoginGate('spectator', '');
+
+    try {
+        await ensureFirebaseInitialized();
+        await firebaseModules.signOut(firebaseAuth);
+    } catch (e) {}
+
+    showLoginGate('login', '');
 
     if (scriptUrl && tok) {
         try {
@@ -484,7 +936,7 @@ async function deconnecterSession12h() {
 
 function checkMastershipBeforeAction() {
     if (!hasValidSession12h() || !isMaster) {
-        alert("⚠️ Action refusée : Vous devez être connecté en mode Directeur.");
+        alert("⚠️ Action refusée : Vous devez être connecté avec un compte Directeur.");
         return false;
     }
     return true;
@@ -494,6 +946,10 @@ function lockLiveInterfaceForSpectator(lock) {
     const banner = document.getElementById('spectator-banner');
     if (banner) {
         banner.style.display = lock ? 'block' : 'none';
+    }
+    const playerLabel = document.getElementById('connected-player-label');
+    if (playerLabel && currentUserPseudo) {
+        playerLabel.innerText = currentUserPseudo;
     }
 
     const showMaster = !lock;
@@ -538,21 +994,31 @@ function lockLiveInterfaceForSpectator(lock) {
 function mettreAJourBoutonMasterUI() {
     hasValidSession12h();
     const btnMaster = document.getElementById('btn-master-toggle');
-    if (!btnMaster) return;
-
+    const btnMembres = document.getElementById('btn-membres');
     const masterContainer = document.getElementById('master-last-minute-container');
+
     if (masterContainer) {
         masterContainer.style.display = isMaster ? 'flex' : 'none';
     }
+    if (btnMembres) {
+        btnMembres.classList.toggle('hidden', !isMaster);
+    }
 
-    if (isMaster) {
-        btnMaster.innerText = "👑 Directeur (Actif)";
-        btnMaster.style.backgroundColor = "#059669";
-        lockLiveInterfaceForSpectator(false);
-    } else {
-        btnMaster.innerText = "👑 Connexion Directeur";
-        btnMaster.style.backgroundColor = "#7c3aed";
-        lockLiveInterfaceForSpectator(true);
+    if (btnMaster) {
+        if (isMaster) {
+            btnMaster.classList.remove('hidden');
+            btnMaster.innerText = `👑 Directeur (${currentUserPseudo || 'Actif'})`;
+            btnMaster.style.backgroundColor = "#059669";
+            lockLiveInterfaceForSpectator(false);
+        } else if (trueFirebaseRole === 'master') {
+            btnMaster.classList.remove('hidden');
+            btnMaster.innerText = "👑 Repasser Directeur";
+            btnMaster.style.backgroundColor = "#7c3aed";
+            lockLiveInterfaceForSpectator(true);
+        } else {
+            btnMaster.classList.add('hidden');
+            lockLiveInterfaceForSpectator(true);
+        }
     }
 
     if (typeof renderTablesUI === 'function') {
@@ -560,110 +1026,143 @@ function mettreAJourBoutonMasterUI() {
     }
 }
 
-function gererBoutonMaster() {
+async function gererBoutonMaster() {
+    if (trueFirebaseRole !== 'master') {
+        alert("⚠️ Accès réservé au Directeur du club.");
+        return;
+    }
+
     if (isMaster) {
-        if (confirm("Voulez-vous repasser en mode Joueur ?")) {
-            if (sessionToken) {
-                writeStoredAuthSession("spectator", sessionToken, sessionExpiresAt || (Date.now() + 12 * 60 * 60 * 1000));
-            } else {
-                clearStoredAuthSession();
-            }
+        if (confirm("Voulez-vous prévisualiser l'application en mode Joueur ?")) {
+            writeStoredAuthSession("spectator", sessionToken, sessionExpiresAt, {
+                pseudo: currentUserPseudo,
+                trueRole: 'master'
+            });
             mettreAJourBoutonMasterUI();
+            if (typeof switchTab === 'function') switchTab('inscriptions');
         }
     } else {
-        showLoginGate('master', '');
+        try {
+            await ensureFirebaseInitialized();
+            if (firebaseAuth && firebaseAuth.currentUser) {
+                await exchangeFirebaseUserForAppSession(firebaseAuth.currentUser, true);
+                mettreAJourBoutonMasterUI();
+            } else {
+                showLoginGate('login', '');
+            }
+        } catch (err) {
+            alert("Erreur lors de la réactivation du mode Directeur : " + err.message);
+        }
     }
 }
 
-function ouvrirModalLoginMaster() {
-    showLoginGate('master', '');
-}
+async function chargerMembresFirestoreAdmin() {
+    const container = document.getElementById('membres-admin-container');
+    if (!container) return;
 
-function fermerModalLogin() {
-    hideLoginGate();
-}
-
-function demanderMotDePasseClubAsync(forcePrompt = false) {
-    if (hasValidSession12h() && !forcePrompt) {
-        return Promise.resolve(getStoredClubPassword() || "__SESSION_ACTIVE__");
+    if (!isMaster) {
+        container.innerHTML = '<p style="color:#f43f5e;">Accès refusé : réservé au Directeur.</p>';
+        return;
     }
 
-    return new Promise((resolve) => {
-        const oldModal = document.getElementById('custom-modal-club');
-        if (oldModal) oldModal.remove();
+    container.innerHTML = '<p class="muted-text">Chargement des fiches membres...</p>';
 
-        const modalHtml = `
-            <div id="custom-modal-club" class="modal-overlay">
-                <div class="modal-box">
-                    <h3>Code Secret du Club</h3>
-                    <label>Entrez le mot de passe joueur :</label>
-                    <input type="password" id="modal-club-password" placeholder="••••••••" autocomplete="current-password">
-                    <div class="modal-buttons">
-                        <button onclick="fermerModalClub(null)" style="background:#475569; width:auto; padding:0.5rem 1rem;">Annuler</button>
-                        <button onclick="soumettreModalClub()" class="btn-green" style="width:auto; padding:0.5rem 1rem;">Valider</button>
-                    </div>
-                </div>
-            </div>
-        `;
-        document.body.insertAdjacentHTML('beforeend', modalHtml);
-        const inputPwd = document.getElementById('modal-club-password');
-        inputPwd.focus();
-        inputPwd.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') soumettreModalClub();
+    try {
+        await ensureFirebaseInitialized();
+        const { collection, getDocs } = firebaseModules;
+
+        const [pubSnap, privSnap] = await Promise.all([
+            getDocs(collection(firebaseDb, 'publicProfiles')),
+            getDocs(collection(firebaseDb, 'privateProfiles'))
+        ]);
+
+        const membersMap = {};
+        pubSnap.forEach(d => {
+            membersMap[d.id] = { uid: d.id, ...d.data() };
+        });
+        privSnap.forEach(d => {
+            membersMap[d.id] = { ...(membersMap[d.id] || { uid: d.id }), ...d.data() };
         });
 
-        window._resolveClubPrompt = resolve;
-    });
-}
+        const members = Object.values(membersMap).sort((a, b) =>
+            String(a.pseudo || '').localeCompare(String(b.pseudo || ''), 'fr', { sensitivity: 'base' })
+        );
 
-function fermerModalClub(valeur) {
-    const modal = document.getElementById('custom-modal-club');
-    if (modal) modal.remove();
-    if (window._resolveClubPrompt) {
-        window._resolveClubPrompt(valeur);
-        window._resolveClubPrompt = null;
+        if (members.length === 0) {
+            container.innerHTML = '<p class="muted-text">Aucun membre enregistré dans Firebase pour le moment.</p>';
+            return;
+        }
+
+        let html = `
+            <div style="overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; font-size:0.85rem;">
+                    <thead>
+                        <tr style="text-align:left; border-bottom:1px solid rgba(148,163,184,0.3);">
+                            <th style="padding:0.5rem;">Pseudo</th>
+                            <th style="padding:0.5rem;">Prénom</th>
+                            <th style="padding:0.5rem;">Nom</th>
+                            <th style="padding:0.5rem;">Téléphone</th>
+                            <th style="padding:0.5rem;">E-mail</th>
+                            <th style="padding:0.5rem;">Rôle</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+
+        members.forEach(m => {
+            const roleBadge = m.role === 'master' ? '👑 Directeur' : '🃏 Joueur';
+            html += `
+                <tr style="border-bottom:1px solid rgba(148,163,184,0.15);">
+                    <td style="padding:0.5rem; font-weight:700;">${m.pseudo || '-'}</td>
+                    <td style="padding:0.5rem;">${m.prenom || '-'}</td>
+                    <td style="padding:0.5rem;">${m.nom || '-'}</td>
+                    <td style="padding:0.5rem;">${m.telephone || '-'}</td>
+                    <td style="padding:0.5rem;">${m.email || m.loginEmail || '-'}</td>
+                    <td style="padding:0.5rem;">${roleBadge}</td>
+                </tr>
+            `;
+        });
+
+        html += `</tbody></table></div>`;
+        container.innerHTML = html;
+    } catch (err) {
+        console.error("Erreur lecture membres Firestore:", err);
+        container.innerHTML = `<p style="color:#f43f5e;">Erreur lors de la lecture des fiches membres : ${err.message}</p>`;
     }
 }
 
-async function soumettreModalClub() {
-    const pwdSaisi = document.getElementById('modal-club-password').value;
-    if (!pwdSaisi) {
-        alert("Veuillez entrer le mot de passe.");
+window.addEventListener('DOMContentLoaded', async () => {
+    initGateThemeMode();
+    bindGateEnterKeysOnce();
+
+    if (hasValidSession12h()) {
+        activateAuthenticatedApp({ reloadData: true });
         return;
     }
 
     try {
-        await ensureAppConfigLoaded();
-        const response = await fetch(scriptUrl, {
-            method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({
-                action: "loginSpectator",
-                clubPassword: pwdSaisi
-            })
+        await ensureFirebaseInitialized();
+        const { onAuthStateChanged } = firebaseModules;
+        const unsubscribe = onAuthStateChanged(firebaseAuth, async (user) => {
+            unsubscribe();
+            if (user) {
+                try {
+                    const sessionRes = await exchangeFirebaseUserForAppSession(user, false);
+                    if (sessionRes.needsOnboarding) {
+                        pendingGoogleUser = user;
+                        showLoginGate('register', '');
+                    } else {
+                        await activateAuthenticatedApp({ reloadData: true });
+                    }
+                } catch (e) {
+                    showLoginGate('login', e.message || '');
+                }
+            } else {
+                showLoginGate('login', '');
+            }
         });
-        const result = await response.json();
-
-        if (result && result.status === "success" && result.token) {
-            writeStoredAuthSession("spectator", result.token, result.expiresAt);
-            setStoredClubPassword(pwdSaisi);
-            fermerModalClub(pwdSaisi);
-        } else {
-            clearStoredClubPassword();
-            alert("❌ " + ((result && result.message) || "Code secret du club incorrect."));
-        }
     } catch (err) {
-        console.error("Erreur vérification code club:", err);
-        alert("Erreur de communication avec le serveur.");
-    }
-}
-
-window.addEventListener('DOMContentLoaded', () => {
-    initGateThemeMode();
-    bindGateEnterKeysOnce();
-    if (hasValidSession12h()) {
-        activateAuthenticatedApp({ reloadData: true });
-    } else {
-        showLoginGate('spectator', '');
+        console.error("Erreur initialisation Firebase au démarrage:", err);
+        showLoginGate('login', err.message || '');
     }
 });

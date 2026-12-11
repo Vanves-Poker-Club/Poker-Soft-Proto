@@ -87,7 +87,7 @@ function initAuthenticatedApp() {
     document.addEventListener('visibilitychange', function() {
         if (!hasValidSession12h()) {
             if (typeof showLoginGate === 'function') {
-                showLoginGate('spectator', '');
+                showLoginGate('login', '');
             }
             return;
         }
@@ -335,7 +335,7 @@ function startGlobalSync() {
             clearInterval(globalSyncTimer);
             globalSyncTimer = null;
             if (typeof showLoginGate === 'function') {
-                showLoginGate('spectator', '');
+                showLoginGate('login', '');
             }
             return;
         }
@@ -454,12 +454,12 @@ function syncRemoteLiveState(state) {
 
 function loadDataFromSheet() {
     if (!hasValidSession12h()) {
-        if (typeof showLoginGate === 'function') showLoginGate('spectator', '');
+        if (typeof showLoginGate === 'function') showLoginGate('login', '');
         return;
     }
     const url = getAuthenticatedGetUrl();
     if (!url) {
-        if (typeof showLoginGate === 'function') showLoginGate('spectator', '');
+        if (typeof showLoginGate === 'function') showLoginGate('login', '');
         return;
     }
 
@@ -518,6 +518,16 @@ function loadDataFromSheet() {
             }
 
             populateDropdowns();
+
+            if (currentUserPseudo && Array.isArray(appData.joueurs)) {
+                const matchPseudo = appData.joueurs.find(j =>
+                    normalizePseudoKey(j) === normalizePseudoKey(currentUserPseudo)
+                );
+                if (matchPseudo && typeof populateJoueursDropdown === 'function') {
+                    populateJoueursDropdown(matchPseudo);
+                }
+            }
+
             mettreAJourBoutonMasterUI();
 
             if (data.allStates && activeTournoiId && data.allStates[activeTournoiId]) {
@@ -729,7 +739,7 @@ function checkTournoiLockStatus() {
 }
 
 function switchTab(tab) {
-    ['inscriptions', 'tables', 'live', 'classement', 'mtt', 'sng'].forEach(t => {
+    ['inscriptions', 'tables', 'live', 'classement', 'mtt', 'sng', 'membres'].forEach(t => {
         const el = document.getElementById(`tab-${t}`);
         const btn = document.getElementById(`btn-${t}`);
         if (el) el.classList.add('hidden');
@@ -751,4 +761,5 @@ function switchTab(tab) {
     else if (tab === 'classement') renderClassementUI();
     else if (tab === 'mtt') renderClassementGeneralMTTUI();
     else if (tab === 'sng') renderClassementGeneralSNGUI();
+    else if (tab === 'membres' && typeof chargerMembresFirestoreAdmin === 'function') chargerMembresFirestoreAdmin();
 }
