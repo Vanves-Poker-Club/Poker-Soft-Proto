@@ -375,6 +375,39 @@ function renderTablesUI() {
     ensureTablesMeta();
     const allowDrag = !!isMaster;
 
+    // Recherche de l'assignation du joueur connecté
+    let myAssignment = null;
+    for (const [tNum, seats] of Object.entries(tablesGenerees)) {
+        const foundSeat = seats.find(s => s.player && isCurrentUserPseudo(s.player));
+        if (foundSeat) {
+            myAssignment = {
+                tNum: tNum,
+                tableName: getTableDisplayName(tNum),
+                seatNum: foundSeat.seat,
+                color: getTableColor(tNum)
+            };
+            break;
+        }
+    }
+
+    let myBannerHtml = '';
+    if (typeof currentUserPseudo === 'string' && currentUserPseudo.trim() !== '') {
+        if (myAssignment) {
+            myBannerHtml = `
+                <div class="my-table-banner" style="border-left-color:${myAssignment.color};">
+                    Vous êtes à la table <span class="my-table-accent" style="color:${myAssignment.color};">${myAssignment.tableName}</span> siège <span class="my-table-accent" style="color:${myAssignment.color};">${myAssignment.seatNum}</span>
+                </div>
+            `;
+        } else {
+            const isEliminated = Array.isArray(joueursEliminesHistorique) &&
+                joueursEliminesHistorique.some(item => isCurrentUserPseudo(item.joueur));
+            myBannerHtml = isEliminated
+                ? `<div class="my-table-banner" style="border-left-color:#f43f5e;">Vous êtes éliminé de ce tournoi.</div>`
+                : `<div class="my-table-banner" style="border-left-color:#64748b;">Vous n'êtes pas assigné à une table sur ce tournoi.</div>`;
+        }
+    }
+
+    let cardsHtml = '';
     for (const [tNum, seats] of Object.entries(tablesGenerees)) {
         const actifsCount = seats.filter(s => s.player !== null).length;
         const tableName = getTableDisplayName(tNum);
@@ -383,7 +416,10 @@ function renderTablesUI() {
 
         let seatsHtml = '';
         seats.forEach(s => {
-            const playerDisplay = s.player ? `<span class="seat-player">${s.player}</span>` : `<span class="seat-empty">Siège vide</span>`;
+            const isMe = !!(s.player && isCurrentUserPseudo(s.player));
+            const playerDisplay = s.player
+                ? `<span class="seat-player ${isMe ? 'current-user-name' : ''}">${s.player}${isMe ? '<span class="current-user-tag">Moi</span>' : ''}</span>`
+                : `<span class="seat-empty">Siège vide</span>`;
             const safePlayer = s.player ? s.player.replace(/'/g, "\\'") : '';
             const draggableAttr = (s.player && allowDrag)
                 ? `draggable="true" ondragstart="onDragStart(event, '${tNum}', '${s.seat}', '${safePlayer}')"`
@@ -392,9 +428,10 @@ function renderTablesUI() {
                 ? `ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event, '${tNum}', '${s.seat}')"`
                 : '';
             const cursorStyle = (s.player && allowDrag) ? 'cursor:grab;' : 'cursor:default;';
+            const meSeatClass = isMe ? ' current-user-highlight' : '';
 
             seatsHtml += `
-                <div class="seat-item ${allowDrag ? '' : 'no-drag'}" ${draggableAttr} ${dropAttrs} style="${cursorStyle}">
+                <div class="seat-item${meSeatClass} ${allowDrag ? '' : 'no-drag'}" ${draggableAttr} ${dropAttrs} style="${cursorStyle}">
                     <span class="seat-num">Siège ${s.seat}</span>
                     ${playerDisplay}
                 </div>
@@ -420,7 +457,7 @@ function renderTablesUI() {
             `;
         }
 
-        container.innerHTML += `
+        cardsHtml += `
             <div class="poker-table-card" style="border-left-color:${tableColor};">
                 <div class="poker-table-title">
                     <span style="display:flex; align-items:center; gap:0.4rem;">
@@ -434,6 +471,8 @@ function renderTablesUI() {
             </div>
         `;
     }
+
+    container.innerHTML = myBannerHtml + `<div class="poker-table-grid">${cardsHtml}</div>`;
 }
 
 let draggedData = null;

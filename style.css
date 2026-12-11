@@ -262,3 +262,54 @@ li { padding: 0.5rem 0; border-bottom: 1px solid var(--border-color); display: f
 .modal-box input { width: 100%; margin-bottom: 1rem; }
 .modal-buttons { display: flex; gap: 0.5rem; justify-content: flex-end; }
 #queue-indicator { font-size: 0.75rem; color: var(--accent-gold); margin-left: 0.5rem; }
+
+/* Joueur connecté mis en avant */
+.current-user-highlight {
+    background-color: rgba(251, 191, 36, 0.14) !important;
+    border-color: var(--accent-gold) !important;
+    box-shadow: inset 3px 0 0 var(--accent-gold);
+}
+
+body.theme-light .current-user-highlight {
+    background-color: rgba(180, 83, 9, 0.1) !important;
+}
+
+.current-user-name {
+    color: var(--accent-gold) !important;
+    font-weight: 800 !important;
+}
+
+.current-user-tag {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0.08rem 0.45rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    border-radius: 9999px;
+    background-color: var(--accent-gold);
+    color: #0f172a;
+    vertical-align: middle;
+}
+
+.my-table-banner {
+    background: var(--bg-inset);
+    border: 1px solid var(--border-color);
+    border-left: 5px solid var(--accent-gold);
+    border-radius: 0.5rem;
+    padding: 0.85rem 1rem;
+    margin-bottom: 1rem;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.my-table-accent {
+    font-weight: 800;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.25rem;
+    background-color: rgba(15, 23, 42, 0.55);
+}
+
+body.theme-light .my-table-accent {
+    background-color: rgba(15, 23, 42, 0.08);
+}

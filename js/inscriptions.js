@@ -142,6 +142,23 @@ function inscrireJoueurDirectSurTournoi(joueur, targetTournoiId, clubPassword) {
     }
 }
 
+function isCurrentUserPseudo(playerName) {
+    if (!playerName || typeof currentUserPseudo === 'undefined' || !currentUserPseudo) {
+        return false;
+    }
+    const normPlayer = String(playerName)
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+    const normCurrent = String(currentUserPseudo)
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+    return !!normPlayer && normPlayer === normCurrent;
+}
+
 function updateInscritsUI() {
     const currentTournoiId = getSelectedTournoiId();
     const list = document.getElementById('list-inscrits');
@@ -157,10 +174,14 @@ function updateInscritsUI() {
         const badgeClass = isPresent ? "badge badge-present" : "badge badge-absent";
         const badgeText = isPresent ? "Présent" : "Absent";
         const safePlayer = j.replace(/'/g, "\\'");
-        
+        const isMe = isCurrentUserPseudo(j);
+        const rowClass = isMe ? ' class="current-user-highlight" style="padding-left:0.5rem; padding-right:0.5rem; border-radius:0.25rem;"' : '';
+        const nameClass = isMe ? ' class="current-user-name"' : '';
+        const meBadge = isMe ? '<span class="current-user-tag">Moi</span>' : '';
+
         list.innerHTML += `
-            <li>
-                <span>${j}</span>
+            <li${rowClass}>
+                <span><span${nameClass}>${j}</span>${meBadge}</span>
                 <div style="display:flex; gap:0.5rem; align-items:center;">
                     <span class="${badgeClass}" onclick="togglePresence('${safePlayer}')">${badgeText}</span>
                     <button type="button" onclick="demanderAuthClubEtDesinscrire('${safePlayer}')" style="background:#e11d48; color:white; border:none; padding:0.25rem 0.5rem; border-radius:0.25rem; font-size:0.75rem; width:auto; margin:0;" title="Désinscrire">✕</button>

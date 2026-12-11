@@ -6,10 +6,10 @@ const FIREBASE_SDK_VERSION = '10.14.1';
 const APP_SCRIPT_URLS = [
     'js/state.js?v=8',
     'js/queue.js?v=7',
-    'js/inscriptions.js?v=7',
-    'js/tables.js?v=9',
+    'js/inscriptions.js?v=8',
+    'js/tables.js?v=10',
     'js/live.js?v=10',
-    'js/classement.js?v=5',
+    'js/classement.js?v=6',
     'js/app.js?v=13'
 ];
 

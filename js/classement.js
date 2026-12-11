@@ -39,10 +39,15 @@ function renderClassementUI() {
                         ? `draggable="true" ondragstart="onDragClassementStart(event, '${safePlayer}')" ondragend="onDragClassementEnd()" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDropClassement(event, '${safePlayer}')"`
                         : '';
                     const rankBadge = item.classement === 1 ? `🏆 #1` : `#${item.classement}`;
+                    const isMe = isCurrentUserPseudo(item.joueur);
+                    const meClass = isMe ? ' current-user-highlight' : '';
+                    const nameClass = isMe ? ' class="current-user-name"' : '';
+                    const meBadge = isMe ? '<span class="current-user-tag">Moi</span>' : '';
+
                     html += `
-                        <div class="classement-item ${isMaster ? '' : 'no-drag'}" ${draggableAttr}>
+                        <div class="classement-item${meClass} ${isMaster ? '' : 'no-drag'}" ${draggableAttr}>
                             <span class="gold-heading" style="font-weight:bold; width:55px;">${rankBadge}</span>
-                            <span style="flex-grow:1; font-weight:500;">${item.joueur}</span>
+                            <span style="flex-grow:1; font-weight:500;"><span${nameClass}>${item.joueur}</span>${meBadge}</span>
                             <span class="muted-text" style="font-size:0.75rem;">${isMaster ? 'Glisser (même table)' : ''}</span>
                         </div>
                     `;
@@ -75,10 +80,15 @@ function renderClassementUI() {
             ? `draggable="true" ondragstart="onDragClassementStart(event, '${safePlayer}')" ondragend="onDragClassementEnd()" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDropClassement(event, '${safePlayer}')"`
             : '';
         const rankBadge = item.classement === 1 ? `🏆 #1` : `#${item.classement}`;
+        const isMe = isCurrentUserPseudo(item.joueur);
+        const meClass = isMe ? ' current-user-highlight' : '';
+        const nameClass = isMe ? ' class="current-user-name"' : '';
+        const meBadge = isMe ? '<span class="current-user-tag">Moi</span>' : '';
+
         mttHtml += `
-            <div class="classement-item ${isMaster ? '' : 'no-drag'}" ${draggableAttr}>
+            <div class="classement-item${meClass} ${isMaster ? '' : 'no-drag'}" ${draggableAttr}>
                 <span class="gold-heading" style="font-weight:bold; width:55px;">${rankBadge}</span>
-                <span style="flex-grow:1; font-weight:500;">${item.joueur}</span>
+                <span style="flex-grow:1; font-weight:500;"><span${nameClass}>${item.joueur}</span>${meBadge}</span>
                 <span class="muted-text" style="font-size:0.75rem;">${isMaster ? 'Glisser pour réordonner' : ''}</span>
             </div>
         `;
@@ -244,10 +254,15 @@ function renderClassementGeneralMTTUI() {
     `;
 
     data.forEach((row) => {
+        const isMe = isCurrentUserPseudo(row.joueur);
+        const rowClass = isMe ? ' class="current-user-highlight"' : '';
+        const nameClass = isMe ? ' class="current-user-name"' : '';
+        const meBadge = isMe ? '<span class="current-user-tag">Moi</span>' : '';
+
         html += `
-            <tr>
+            <tr${rowClass}>
                 <td class="gold-heading" style="font-weight:bold;">#${row.classement}</td>
-                <td style="font-weight:500;">${row.joueur}</td>
+                <td style="font-weight:500;"><span${nameClass}>${row.joueur}</span>${meBadge}</td>
                 <td class="stat-accent-green" style="text-align:center;">${row.points}</td>
                 <td class="stat-accent-blue" style="text-align:center;">${row.pointsTous}</td>
                 <td style="text-align:center;">${row.win}</td>
@@ -287,10 +302,15 @@ function renderClassementGeneralSNGUI() {
     `;
 
     data.forEach((row) => {
+        const isMe = isCurrentUserPseudo(row.joueur);
+        const rowClass = isMe ? ' class="current-user-highlight"' : '';
+        const nameClass = isMe ? ' class="current-user-name"' : '';
+        const meBadge = isMe ? '<span class="current-user-tag">Moi</span>' : '';
+
         html += `
-            <tr>
+            <tr${rowClass}>
                 <td class="gold-heading" style="font-weight:bold;">#${row.classement}</td>
-                <td style="font-weight:500;">${row.joueur}</td>
+                <td style="font-weight:500;"><span${nameClass}>${row.joueur}</span>${meBadge}</td>
                 <td class="stat-accent-green" style="text-align:center;">${row.points}</td>
                 <td class="stat-accent-blue" style="text-align:center;">${row.pointsTous}</td>
                 <td style="text-align:center;">${row.win}</td>
