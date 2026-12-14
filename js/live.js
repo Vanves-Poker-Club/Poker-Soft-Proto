@@ -232,63 +232,6 @@ function populateEliminerDropdown(playersOverride = null) {
     renderEliminerTouchList(playersOverride);
 }
 
-async function fetchEliminationContextLight() {
-    const fallbackClock = getCurrentEliminationClockSnapshot();
-    const fallbackPlayers = getLocalEliminablePlayersFallback();
-
-    if (!scriptUrl || !activeTournoiId) {
-        return {
-            niveau: fallbackClock.niveau,
-            secondesRestantes: fallbackClock.secondesRestantes,
-            eliminablePlayers: fallbackPlayers
-        };
-    }
-
-    const activeToken = (typeof getAuthTokenForRequests === 'function')
-        ? getAuthTokenForRequests()
-        : sessionToken;
-    const clubPassword = (typeof getStoredClubPassword === 'function')
-        ? getStoredClubPassword()
-        : "";
-
-    const res = await fetch(scriptUrl, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-            tournoiId: activeTournoiId,
-            action: "getEliminationContext",
-            token: activeToken,
-            masterToken: isMaster ? activeToken : null,
-            clubPassword: clubPassword || null
-        })
-    });
-
-    if (!res.ok) {
-        throw new Error("Réponse HTTP " + res.status);
-    }
-
-    const json = await res.json();
-    if (!json || json.status !== "success") {
-        throw new Error((json && json.message) || "Impossible de récupérer le contexte d'élimination.");
-    }
-
-    const niv = (json.niveauActuel !== undefined && json.niveauActuel !== null && !isNaN(Number(json.niveauActuel)))
-        ? Math.max(1, Number(json.niveauActuel))
-        : fallbackClock.niveau;
-    const sec = (json.secondesRestantes !== undefined && json.secondesRestantes !== null && !isNaN(Number(json.secondesRestantes)))
-        ? Math.max(0, Math.floor(Number(json.secondesRestantes)))
-        : fallbackClock.secondesRestantes;
-    const players = Array.isArray(json.eliminablePlayers)
-        ? json.eliminablePlayers
-        : fallbackPlayers;
-
-    return {
-        niveau: niv,
-        secondesRestantes: sec,
-        eliminablePlayers: players
-    };
-}
-
 async function toggleActionDropdown(mode) {
     if (mode === 'reint' && !checkMastershipBeforeAction()) return;
 
@@ -305,57 +248,20 @@ async function toggleActionDropdown(mode) {
         closeActionDropdowns();
         if (!isCurrentlyHidden) return;
 
-        const reqId = ++eliminationContextRequestId;
-        isLoadingEliminationContext = true;
-        pendingEliminationContext = null;
+        ++eliminationContextRequestId;
+        isLoadingEliminationContext = false;
 
-        // Affichage immédiat depuis l'état local (0 ms d'attente)
+        const snap = getCurrentEliminationClockSnapshot();
+        pendingEliminationContext = {
+            niveau: snap.niveau,
+            secondesRestantes: snap.secondesRestantes,
+            fetchedAt: Date.now()
+        };
+
         renderEliminerTouchList(null);
-        showEliminationSyncNotice('⏳ Synchronisation du niveau, du chrono et des joueurs actifs...');
+        showEliminationSyncNotice('');
         updateEliminationConfirmButtonState();
         wrapElim.classList.remove('hidden');
-
-        try {
-            const ctx = await fetchEliminationContextLight();
-            if (reqId !== eliminationContextRequestId) return;
-
-            pendingEliminationContext = {
-                niveau: ctx.niveau,
-                secondesRestantes: ctx.secondesRestantes,
-                fetchedAt: Date.now()
-            };
-
-            const stillAvailable = selectedPlayerForElimination &&
-                ctx.eliminablePlayers.some(p => p.toLowerCase() === selectedPlayerForElimination.toLowerCase());
-
-            if (selectedPlayerForElimination && !stillAvailable) {
-                const previousSelection = selectedPlayerForElimination;
-                selectedPlayerForElimination = null;
-                const confirmPanel = document.getElementById('elim-confirm-panel');
-                if (confirmPanel) confirmPanel.classList.add('hidden');
-                renderEliminerTouchList(ctx.eliminablePlayers);
-                showEliminationSyncNotice(`⚠️ ${previousSelection} vient d'être éliminé ou n'est plus actif : sélection annulée.`);
-            } else {
-                renderEliminerTouchList(ctx.eliminablePlayers);
-                showEliminationSyncNotice('');
-            }
-        } catch (err) {
-            if (reqId !== eliminationContextRequestId) return;
-            console.warn("Repli contexte d'élimination local :", err);
-            const snap = getCurrentEliminationClockSnapshot();
-            pendingEliminationContext = {
-                niveau: snap.niveau,
-                secondesRestantes: snap.secondesRestantes,
-                fetchedAt: Date.now()
-            };
-            renderEliminerTouchList(null);
-            showEliminationSyncNotice('');
-        } finally {
-            if (reqId === eliminationContextRequestId) {
-                isLoadingEliminationContext = false;
-                updateEliminationConfirmButtonState();
-            }
-        }
     } else if (mode === 'reint') {
         const isCurrentlyHidden = wrapReint.classList.contains('hidden');
         closeActionDropdowns();
@@ -1094,6 +1000,10 @@ function resetChrono() {
     lastSeenEliminationAt = 0;
     lastSeenTableAlertAt = 0;
 
+    if (appData && appData.tournoisTermines && activeTournoiId && appData.tournoisTermines[activeTournoiId]) {
+        delete appData.tournoisTermines[activeTournoiId];
+    }
+
     if (appData.allStates && activeTournoiId) {
         delete appData.allStates[activeTournoiId];
     }
@@ -1110,6 +1020,7 @@ function resetChrono() {
         renderClassementUI();
     }
     checkTournoiLockStatus();
+    renderTablesUI();
     initLive();
 
     const activeToken = (typeof getAuthTokenForRequests === 'function' ? getAuthTokenForRequests() : sessionToken) || masterToken;

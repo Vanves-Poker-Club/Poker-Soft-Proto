@@ -7,8 +7,8 @@ const APP_SCRIPT_URLS = [
     'js/state.js?v=9',
     'js/queue.js?v=8',
     'js/inscriptions.js?v=9',
-    'js/tables.js?v=12',
-    'js/live.js?v=12',
+    'js/tables.js?v=13',
+    'js/live.js?v=13',
     'js/classement.js?v=7',
     'js/app.js?v=14'
 ];

@@ -2,6 +2,43 @@ let isGeneratingTables = false;
 let isTableSwapInFlight = false;
 let draggedData = null;
 
+function isTournamentStartedForTableCustomization() {
+    if (typeof activeTournoiId !== 'undefined' && activeTournoiId &&
+        typeof appData !== 'undefined' && appData && appData.tournoisTermines &&
+        appData.tournoisTermines[activeTournoiId]) {
+        return true;
+    }
+
+    if (typeof chronoIsRunning !== 'undefined' && chronoIsRunning) {
+        return true;
+    }
+
+    if (typeof chronoEndTime !== 'undefined' && chronoEndTime) {
+        return true;
+    }
+
+    if (typeof niveauActuel !== 'undefined' && Number(niveauActuel) > 1) {
+        return true;
+    }
+
+    if (typeof secondesRestantes !== 'undefined' && secondesRestantes !== null) {
+        const defaultDur = (typeof getDureeStructureSec === 'function' && typeof niveauActuel !== 'undefined')
+            ? getDureeStructureSec(niveauActuel)
+            : 1200;
+        if (Number(secondesRestantes) < Number(defaultDur)) {
+            return true;
+        }
+    }
+
+    if (typeof joueursEliminesHistorique !== 'undefined' &&
+        Array.isArray(joueursEliminesHistorique) &&
+        joueursEliminesHistorique.length > 0) {
+        return true;
+    }
+
+    return false;
+}
+
 function getDefaultTableMeta(tNum) {
     const idx = Math.max(0, (parseInt(tNum, 10) || 1) - 1);
     const paletteItem = PALETTE_COULEURS_CLUB[idx % PALETTE_COULEURS_CLUB.length];
@@ -36,6 +73,10 @@ function getTableColor(tId) {
 }
 
 function updateTableName(tId, newName) {
+    if (isTournamentStartedForTableCustomization()) {
+        renderTablesUI();
+        return;
+    }
     if (!checkMastershipBeforeAction()) {
         renderTablesUI();
         return;
@@ -48,6 +89,10 @@ function updateTableName(tId, newName) {
 }
 
 function updateTableColor(tId, newColor, presetLabel) {
+    if (isTournamentStartedForTableCustomization()) {
+        renderTablesUI();
+        return;
+    }
     if (!checkMastershipBeforeAction()) {
         renderTablesUI();
         return;
@@ -439,6 +484,7 @@ function renderTablesUI() {
 
     ensureTablesMeta();
     const allowDrag = !!(isMaster && !isTableSwapInFlight);
+    const canCustomizeTables = !!(isMaster && !isTournamentStartedForTableCustomization());
 
     const swapBannerHtml = isTableSwapInFlight
         ? `<div class="alert table-swap-lock-banner">⏳ Synchronisation du déplacement de siège en cours...</div>`
@@ -477,7 +523,7 @@ function renderTablesUI() {
         });
 
         let customizerHtml = '';
-        if (isMaster) {
+        if (canCustomizeTables) {
             const swatchesHtml = PALETTE_COULEURS_CLUB.map(c => {
                 const isActive = (c.hex.toLowerCase() === tableColor.toLowerCase()) ? 'active' : '';
                 const safeLabel = c.label.replace(/'/g, "\\'");
