@@ -487,7 +487,7 @@ function renderTablesUI() {
     const canCustomizeTables = !!(isMaster && !isTournamentStartedForTableCustomization());
 
     const swapBannerHtml = isTableSwapInFlight
-        ? `<div class="alert table-swap-lock-banner">⏳ Synchronisation du déplacement de siège en cours...</div>`
+        ? `<div class="alert table-swap-lock-banner">🔒 Synchronisation du swap en cours — glisser-déposer verrouillé jusqu'à confirmation serveur...</div>`
         : '';
 
     let cardsHtml = '';
@@ -508,14 +508,16 @@ function renderTablesUI() {
                 ? `draggable="true" ondragstart="onDragStart(event, '${tNum}', '${s.seat}', '${safePlayer}')"`
                 : `draggable="false"`;
             const dropAttrs = allowDrag
-                ? `ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event, '${tNum}', '${s.seat}')"`
-                : '';
-            const cursorStyle = (s.player && allowDrag) ? 'cursor:grab;' : 'cursor:default;';
+                ? `ondragenter="onDragEnter(event)" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event, '${tNum}', '${s.seat}')"`
+                : `ondragenter="blockLockedDragEvent(event)" ondragover="blockLockedDragEvent(event)" ondrop="blockLockedDragEvent(event)"`;
+            const inlineLockStyle = isTableSwapInFlight
+                ? 'cursor:not-allowed; pointer-events:none; user-select:none; -webkit-user-drag:none;'
+                : ((s.player && allowDrag) ? 'cursor:grab;' : 'cursor:default;');
             const meSeatClass = isMe ? ' current-user-highlight current-user-glacier-highlight' : '';
             const lockClass = isTableSwapInFlight ? ' swap-locked' : '';
 
             seatsHtml += `
-                <div class="seat-item${meSeatClass}${lockClass} ${allowDrag ? '' : 'no-drag'}" ${draggableAttr} ${dropAttrs} style="${cursorStyle}">
+                <div class="seat-item${meSeatClass}${lockClass} ${allowDrag ? '' : 'no-drag'}" ${draggableAttr} ${dropAttrs} style="${inlineLockStyle}">
                     <span class="seat-num">Siège ${s.seat}</span>
                     ${playerDisplay}
                 </div>
@@ -559,20 +561,53 @@ function renderTablesUI() {
     container.innerHTML = myBannerHtml + swapBannerHtml + cardsHtml;
 }
 
+function blockLockedDragEvent(event) {
+    draggedData = null;
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.dataTransfer) {
+            event.dataTransfer.dropEffect = 'none';
+        }
+        if (event.currentTarget && event.currentTarget.classList) {
+            event.currentTarget.classList.remove('drag-over');
+        }
+    }
+}
+
 function onDragStart(event, tableNum, seatNum, playerName) {
     if (!isMaster || isTableSwapInFlight) {
-        if (event) event.preventDefault();
+        draggedData = null;
+        if (event) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
         return;
     }
     draggedData = { tableNum, seatNum, playerName };
     if (event && event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', playerName);
     }
 }
 
-function onDragOver(event) {
-    if (!isMaster || isTableSwapInFlight) return;
+function onDragEnter(event) {
+    if (!isMaster || isTableSwapInFlight || !draggedData) {
+        blockLockedDragEvent(event);
+        return;
+    }
     event.preventDefault();
+}
+
+function onDragOver(event) {
+    if (!isMaster || isTableSwapInFlight || !draggedData) {
+        blockLockedDragEvent(event);
+        return;
+    }
+    event.preventDefault();
+    if (event && event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'move';
+    }
     if (event && event.currentTarget) {
         event.currentTarget.classList.add('drag-over');
     }
@@ -585,15 +620,18 @@ function onDragLeave(event) {
 }
 
 async function onDrop(event, targetTableNum, targetSeatNum) {
-    event.preventDefault();
     if (event && event.currentTarget) {
         event.currentTarget.classList.remove('drag-over');
     }
-    if (!isMaster || isTableSwapInFlight) {
+    if (!isMaster || isTableSwapInFlight || !draggedData) {
+        blockLockedDragEvent(event);
+        return;
+    }
+    event.preventDefault();
+    if (!checkMastershipBeforeAction()) {
         draggedData = null;
         return;
     }
-    if (!draggedData || !checkMastershipBeforeAction()) return;
 
     const srcTable = draggedData.tableNum;
     const srcSeat = draggedData.seatNum;

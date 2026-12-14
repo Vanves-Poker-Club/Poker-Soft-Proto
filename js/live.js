@@ -1095,12 +1095,6 @@ async function eliminerJoueur(joueurParam) {
         return;
     }
 
-    let clubPassword = (typeof getStoredClubPassword === 'function') ? getStoredClubPassword() : "";
-    if (!isMaster && !clubPassword) {
-        clubPassword = await demanderMotDePasseClubAsync();
-        if (!clubPassword) return;
-    }
-
     if (!scriptUrl || !activeTournoiId) return;
 
     const currentClock = getCurrentEliminationClockSnapshot();
@@ -1143,7 +1137,6 @@ async function eliminerJoueur(joueurParam) {
                 niveau: elimNiveau,
                 secondesRestantes: elimSecondesRestantes,
                 token: activeToken,
-                clubPassword: clubPassword || null,
                 masterToken: isMaster ? activeToken : null
             })
         });
@@ -1161,8 +1154,9 @@ async function eliminerJoueur(joueurParam) {
         }
 
         if (json.status === "error") {
-            if (json.code === "INVALID_CLUB_PASSWORD" && typeof clearStoredClubPassword === 'function') {
-                clearStoredClubPassword();
+            if (json.code === "UNAUTHORIZED" && typeof handleUnauthorizedSession === 'function') {
+                handleUnauthorizedSession(json.message);
+                return;
             }
             alert("❌ " + (json.message || "Erreur lors de l'élimination."));
             return;
