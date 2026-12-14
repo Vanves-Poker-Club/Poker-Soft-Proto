@@ -366,6 +366,15 @@ function syncRemoteLiveState(state) {
     if (state.eventAt) lastEventAt = Math.max(lastEventAt, Number(state.eventAt) || 0);
 
     const prevNiveau = niveauActuel;
+    const hadActiveProgress = (niveauActuel > 1) || (chronoIsRunning && secondesRestantes < getDureeStructureSec(niveauActuel));
+    const incomingLooksLikeSpuriousLevel1Reset = (
+        hadActiveProgress &&
+        Number(state.niveauActuel || 1) === 1 &&
+        !state.chronoIsRunning &&
+        !state.isReset &&
+        Array.isArray(state.joueursEliminesHistorique) &&
+        state.joueursEliminesHistorique.length > 0
+    );
 
     tablesGenerees = state.tablesGenerees || null;
     tablesMeta = state.tablesMeta || {};
@@ -420,7 +429,7 @@ function syncRemoteLiveState(state) {
         const btn = document.getElementById('btn-chrono');
         if (btn) { btn.innerText = "Pause"; btn.className = "btn-amber"; }
         if (!chronoTimer) startChronoLoop(false);
-    } else {
+    } else if (!incomingLooksLikeSpuriousLevel1Reset) {
         if (chronoTimer) {
             clearInterval(chronoTimer);
             chronoTimer = null;

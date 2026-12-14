@@ -16,7 +16,7 @@ function ensureTablesMeta() {
             if (!tablesMeta[tId]) {
                 tablesMeta[tId] = getDefaultTableMeta(tId);
             } else {
-                if (!tablesMeta[tId].name) tablesMeta[tId].name = `Table ${tId}`;
+                if (!tablesMeta[tId].name) tablesMeta[tId].name = getDefaultTableMeta(tId).name;
                 if (!tablesMeta[tId].color) tablesMeta[tId].color = getDefaultTableMeta(tId).color;
             }
         });
@@ -375,7 +375,6 @@ function renderTablesUI() {
     ensureTablesMeta();
     const allowDrag = !!isMaster;
 
-    // Recherche de l'assignation du joueur connecté
     let myAssignment = null;
     for (const [tNum, seats] of Object.entries(tablesGenerees)) {
         const foundSeat = seats.find(s => s.player && isCurrentUserPseudo(s.player));
@@ -393,9 +392,11 @@ function renderTablesUI() {
     let myBannerHtml = '';
     if (typeof currentUserPseudo === 'string' && currentUserPseudo.trim() !== '') {
         if (myAssignment) {
+            const cleanTableLabel = String(myAssignment.tableName || '').replace(/^table\s+/i, '').trim();
+            const displayTablePart = cleanTableLabel ? `table ${cleanTableLabel}` : myAssignment.tableName;
             myBannerHtml = `
                 <div class="my-table-banner" style="border-left-color:${myAssignment.color};">
-                    Vous êtes à la table <span class="my-table-accent" style="color:${myAssignment.color};">${myAssignment.tableName}</span> siège <span class="my-table-accent" style="color:${myAssignment.color};">${myAssignment.seatNum}</span>
+                    Vous êtes à la <span class="my-table-accent" style="color:${myAssignment.color};">${displayTablePart}</span> siège <span class="my-table-accent" style="color:${myAssignment.color};">${myAssignment.seatNum}</span>
                 </div>
             `;
         } else {

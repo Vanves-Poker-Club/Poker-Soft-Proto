@@ -1,12 +1,13 @@
 const PALETTE_COULEURS_CLUB = [
     { label: "Rouge", hex: "#ef4444" },
-    { label: "Bleu", hex: "#3b82f6" },
+    { label: "Bleue", hex: "#3b82f6" },
     { label: "Jaune", hex: "#eab308" },
-    { label: "Vert", hex: "#10b981" },
+    { label: "Verte", hex: "#10b981" },
     { label: "Orange", hex: "#f97316" },
-    { label: "Violet", hex: "#a855f7" },
+    { label: "Violette", hex: "#a855f7" },
     { label: "Cyan", hex: "#06b6d4" },
-    { label: "Rose", hex: "#ec4899" }
+    { label: "Rose", hex: "#ec4899" },
+    { label: "Noire", hex: "#111827" }
 ];
 
 const MAX_LIVE_HISTORY_ITEMS = 12;

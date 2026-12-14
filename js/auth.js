@@ -4,13 +4,13 @@ const STORAGE_THEME_KEY = 'poker_theme_mode_v1';
 const FIREBASE_SDK_VERSION = '10.14.1';
 
 const APP_SCRIPT_URLS = [
-    'js/state.js?v=8',
-    'js/queue.js?v=7',
-    'js/inscriptions.js?v=8',
-    'js/tables.js?v=10',
-    'js/live.js?v=10',
-    'js/classement.js?v=6',
-    'js/app.js?v=13'
+    'js/state.js?v=9',
+    'js/queue.js?v=8',
+    'js/inscriptions.js?v=9',
+    'js/tables.js?v=11',
+    'js/live.js?v=11',
+    'js/classement.js?v=7',
+    'js/app.js?v=14'
 ];
 
 let scriptUrl = "";
@@ -58,17 +58,13 @@ function readStoredAuthSession() {
         const raw = localStorage.getItem(STORAGE_AUTH_SESSION_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        if (!parsed || !parsed.token || !parsed.role || !parsed.expiresAt) return null;
-        if (Number(parsed.expiresAt) <= Date.now()) {
-            localStorage.removeItem(STORAGE_AUTH_SESSION_KEY);
-            return null;
-        }
+        if (!parsed || !parsed.token || !parsed.role) return null;
         return {
             token: String(parsed.token),
             role: parsed.role === 'master' ? 'master' : 'spectator',
             pseudo: parsed.pseudo ? String(parsed.pseudo) : "",
             trueRole: parsed.trueRole ? String(parsed.trueRole) : (parsed.role === 'master' ? 'master' : 'player'),
-            expiresAt: Number(parsed.expiresAt)
+            expiresAt: Number(parsed.expiresAt) || (Date.now() + 24 * 60 * 60 * 1000)
         };
     } catch (e) {
         return null;
@@ -76,7 +72,7 @@ function readStoredAuthSession() {
 }
 
 function writeStoredAuthSession(role, token, expiresAt, meta = {}) {
-    const exp = Number(expiresAt) || (Date.now() + 12 * 60 * 60 * 1000);
+    const exp = Number(expiresAt) || (Date.now() + 24 * 60 * 60 * 1000);
     const normalizedRole = role === 'master' ? 'master' : 'spectator';
     const pseudo = meta.pseudo !== undefined ? String(meta.pseudo) : currentUserPseudo;
     const tr = meta.trueRole !== undefined ? String(meta.trueRole) : (trueFirebaseRole || (normalizedRole === 'master' ? 'master' : 'player'));
@@ -329,7 +325,7 @@ async function exchangeFirebaseUserForAppSession(user, forceRefreshToken = false
             action: "loginFirebase",
             idToken: idToken,
             projectId: firebaseConfig.projectId,
-			apiKey: firebaseConfig.apiKey
+            apiKey: firebaseConfig.apiKey
         })
     });
     const result = await res.json();
@@ -666,11 +662,6 @@ async function submitFirebaseGoogleLogin() {
         if (sessionRes.needsOnboarding) {
             pendingGoogleUser = cred.user;
             switchAuthGateView('register');
-            const nameParts = (cred.user.displayName || "").trim().split(/\s+/);
-            const prenomEl = document.getElementById('gate-reg-prenom');
-            const nomEl = document.getElementById('gate-reg-nom');
-            if (prenomEl && !prenomEl.value && nameParts[0]) prenomEl.value = nameParts[0];
-            if (nomEl && !nomEl.value && nameParts.length > 1) nomEl.value = nameParts.slice(1).join(' ');
             setGateError("");
             return;
         }
@@ -714,9 +705,6 @@ async function submitFirebaseRegister() {
     const clubCode = (document.getElementById('gate-reg-club-code')?.value || "").trim();
     const selPseudo = document.getElementById('gate-reg-pseudo-select')?.value || "";
     const customPseudo = (document.getElementById('gate-reg-pseudo-custom')?.value || "").trim();
-    const prenom = (document.getElementById('gate-reg-prenom')?.value || "").trim();
-    const nom = (document.getElementById('gate-reg-nom')?.value || "").trim();
-    const telephone = (document.getElementById('gate-reg-phone')?.value || "").trim();
 
     const isGoogleOnboarding = !!pendingGoogleUser;
     const email = isGoogleOnboarding
@@ -733,10 +721,6 @@ async function submitFirebaseRegister() {
     }
     if (!pseudo) {
         setGateError("Veuillez sélectionner ou saisir votre pseudo.");
-        return;
-    }
-    if (!prenom || !nom || !telephone) {
-        setGateError("Prénom, Nom et Numéro de téléphone sont obligatoires.");
         return;
     }
     if (!isGoogleOnboarding) {
@@ -838,9 +822,6 @@ async function submitFirebaseRegister() {
 
             await setDoc(doc(firebaseDb, 'privateProfiles', user.uid), {
                 pseudo: pseudo,
-                prenom: prenom,
-                nom: nom,
-                telephone: telephone,
                 email: email,
                 notes: '',
                 updatedAt: serverTimestamp()
@@ -891,6 +872,10 @@ function handleUnauthorizedSession(reasonMessage) {
     if (isHandlingUnauthorizedSession) return;
     isHandlingUnauthorizedSession = true;
     try {
+        if (typeof isTournamentInProgress === 'function' && isTournamentInProgress()) {
+            console.warn("Alerte session ignorée pendant un tournoi en cours :", reasonMessage);
+            return;
+        }
         clearStoredAuthSession();
         if (typeof clearPendingRequests === 'function') {
             clearPendingRequests();
@@ -1099,9 +1084,6 @@ async function chargerMembresFirestoreAdmin() {
                     <thead>
                         <tr style="text-align:left; border-bottom:1px solid rgba(148,163,184,0.3);">
                             <th style="padding:0.5rem;">Pseudo</th>
-                            <th style="padding:0.5rem;">Prénom</th>
-                            <th style="padding:0.5rem;">Nom</th>
-                            <th style="padding:0.5rem;">Téléphone</th>
                             <th style="padding:0.5rem;">E-mail</th>
                             <th style="padding:0.5rem;">Rôle</th>
                         </tr>
@@ -1114,9 +1096,6 @@ async function chargerMembresFirestoreAdmin() {
             html += `
                 <tr style="border-bottom:1px solid rgba(148,163,184,0.15);">
                     <td style="padding:0.5rem; font-weight:700;">${m.pseudo || '-'}</td>
-                    <td style="padding:0.5rem;">${m.prenom || '-'}</td>
-                    <td style="padding:0.5rem;">${m.nom || '-'}</td>
-                    <td style="padding:0.5rem;">${m.telephone || '-'}</td>
                     <td style="padding:0.5rem;">${m.email || m.loginEmail || '-'}</td>
                     <td style="padding:0.5rem;">${roleBadge}</td>
                 </tr>

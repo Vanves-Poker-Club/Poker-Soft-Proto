@@ -180,6 +180,12 @@ async function flushPendingQueue() {
         }
 
         if (unauthorizedDetected) {
+            if (typeof isTournamentInProgress === 'function' && isTournamentInProgress()) {
+                console.warn("Erreur auth ignorée pendant un tournoi actif ; requêtes conservées en file.");
+                pendingRequests = remaining;
+                persistPendingQueue();
+                return;
+            }
             pendingRequests = [];
             persistPendingQueue();
             if (typeof handleUnauthorizedSession === 'function') {
