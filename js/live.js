@@ -11,6 +11,17 @@ let isAppBootstrapped = false;
 
 let pendingEliminationContext = null;
 let isLoadingEliminationContext = false;
+let selectedPlayerForElimination = null;
+let eliminationContextRequestId = 0;
+
+function escapeHtmlBasic(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
 function formatHeureAction(dateObj = new Date()) {
     const h = dateObj.getHours().toString().padStart(2, '0');
@@ -25,11 +36,24 @@ function formatTableSpan(tId, extraText = '') {
     return `<span style="color:${color}; font-weight:800;">${name}${extraText}</span>`;
 }
 
+function resetEliminationPickerState() {
+    selectedPlayerForElimination = null;
+    const confirmPanel = document.getElementById('elim-confirm-panel');
+    const noticeEl = document.getElementById('elim-sync-notice');
+    if (confirmPanel) confirmPanel.classList.add('hidden');
+    if (noticeEl) {
+        noticeEl.textContent = '';
+        noticeEl.classList.add('hidden');
+    }
+    updateEliminationConfirmButtonState();
+}
+
 function closeActionDropdowns() {
     const wrapElim = document.getElementById('dropdown-elim-wrapper');
     const wrapReint = document.getElementById('dropdown-reint-wrapper');
     if (wrapElim) wrapElim.classList.add('hidden');
     if (wrapReint) wrapReint.classList.add('hidden');
+    resetEliminationPickerState();
 }
 
 function getCurrentEliminationClockSnapshot() {
@@ -41,6 +65,24 @@ function getCurrentEliminationClockSnapshot() {
         ? Math.max(0, Math.floor(Number(secondesRestantes)))
         : 0;
     return { niveau: niv, secondesRestantes: sec };
+}
+
+function findPlayerSeatLocation(playerName) {
+    if (!tablesGenerees || typeof tablesGenerees !== 'object' || !playerName) return null;
+    const target = String(playerName).trim().toLowerCase();
+    for (const [tId, seats] of Object.entries(tablesGenerees)) {
+        if (!Array.isArray(seats)) continue;
+        const found = seats.find(s => s && s.player && String(s.player).trim().toLowerCase() === target);
+        if (found) {
+            return {
+                tableId: String(tId),
+                tableName: getTableDisplayName(tId),
+                tableColor: getTableColor(tId),
+                seat: found.seat
+            };
+        }
+    }
+    return null;
 }
 
 function getLocalEliminablePlayersFallback() {
@@ -70,21 +112,124 @@ function getLocalEliminablePlayersFallback() {
     return tousJoueursActifs.sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
 }
 
-function populateEliminerDropdown(playersOverride = null) {
+function updateEliminationConfirmButtonState() {
+    const btnConfirm = document.getElementById('btn-confirm-elim');
+    if (!btnConfirm) return;
+
+    if (!selectedPlayerForElimination) {
+        btnConfirm.disabled = true;
+        btnConfirm.innerText = 'Confirmer l’élimination';
+        return;
+    }
+
+    if (isLoadingEliminationContext) {
+        btnConfirm.disabled = true;
+        btnConfirm.innerText = '⏳ Synchro niveau/temps...';
+        return;
+    }
+
+    btnConfirm.disabled = false;
+    btnConfirm.innerText = 'Confirmer l’élimination';
+}
+
+function showEliminationSyncNotice(message) {
+    const noticeEl = document.getElementById('elim-sync-notice');
+    if (!noticeEl) return;
+    noticeEl.textContent = message || '';
+    if (message) {
+        noticeEl.classList.remove('hidden');
+    } else {
+        noticeEl.classList.add('hidden');
+    }
+}
+
+function selectPlayerForElimination(playerName) {
+    if (!playerName) return;
+    const cleanName = String(playerName).trim();
+    selectedPlayerForElimination = cleanName;
+    showEliminationSyncNotice('');
+
+    const confirmPanel = document.getElementById('elim-confirm-panel');
+    const pseudoBigEl = document.getElementById('elim-confirm-pseudo');
+    const metaEl = document.getElementById('elim-confirm-meta');
+
+    if (pseudoBigEl) {
+        pseudoBigEl.textContent = cleanName;
+    }
+    if (metaEl) {
+        const loc = findPlayerSeatLocation(cleanName);
+        if (loc) {
+            metaEl.innerHTML = `<span style="color:${loc.tableColor}; font-weight:700;">${escapeHtmlBasic(loc.tableName)}</span> · Siège ${escapeHtmlBasic(loc.seat)}`;
+        } else {
+            metaEl.textContent = '';
+        }
+    }
+    if (confirmPanel) {
+        confirmPanel.classList.remove('hidden');
+    }
+
+    renderEliminerTouchList(null);
+    updateEliminationConfirmButtonState();
+}
+
+function cancelEliminationSelection() {
+    selectedPlayerForElimination = null;
+    showEliminationSyncNotice('');
+    const confirmPanel = document.getElementById('elim-confirm-panel');
+    if (confirmPanel) confirmPanel.classList.add('hidden');
+    renderEliminerTouchList(null);
+    updateEliminationConfirmButtonState();
+}
+
+function renderEliminerTouchList(playersOverride = null) {
     const selElim = document.getElementById('select-eliminer');
-    if (!selElim) return;
+    const listContainer = document.getElementById('elim-touch-list');
 
     const players = Array.isArray(playersOverride)
         ? playersOverride
         : getLocalEliminablePlayersFallback();
 
-    selElim.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur à éliminer --</option>';
-    players.forEach(j => {
-        const opt = document.createElement('option');
-        opt.value = j;
-        opt.textContent = j;
-        selElim.appendChild(opt);
-    });
+    if (selElim) {
+        selElim.innerHTML = '<option value="" disabled selected>-- Sélectionnez un joueur à éliminer --</option>';
+        players.forEach(j => {
+            const opt = document.createElement('option');
+            opt.value = j;
+            opt.textContent = j;
+            selElim.appendChild(opt);
+        });
+        if (selectedPlayerForElimination && players.some(p => p.toLowerCase() === selectedPlayerForElimination.toLowerCase())) {
+            selElim.value = selectedPlayerForElimination;
+        }
+    }
+
+    if (!listContainer) return;
+
+    if (!players || players.length === 0) {
+        listContainer.innerHTML = `<div class="muted-text" style="padding:0.75rem; text-align:center;">Aucun joueur éliminable disponible.</div>`;
+        return;
+    }
+
+    listContainer.innerHTML = players.map(j => {
+        const isSelected = !!(selectedPlayerForElimination && selectedPlayerForElimination.toLowerCase() === String(j).toLowerCase());
+        const loc = findPlayerSeatLocation(j);
+        const locHtml = loc
+            ? `<span class="elim-touch-seat" style="color:${loc.tableColor};">${escapeHtmlBasic(loc.tableName)} · S.${escapeHtmlBasic(loc.seat)}</span>`
+            : '';
+        const safeJsName = String(j).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+        return `
+            <button type="button"
+                class="elim-touch-btn ${isSelected ? 'selected' : ''}"
+                onclick="selectPlayerForElimination('${safeJsName}')">
+                <span class="elim-touch-name">${escapeHtmlBasic(j)}</span>
+                ${locHtml}
+            </button>
+        `;
+    }).join('');
+}
+
+function populateEliminerDropdown(playersOverride = null) {
+    renderEliminerTouchList(playersOverride);
 }
 
 async function fetchEliminationContextLight() {
@@ -160,36 +305,42 @@ async function toggleActionDropdown(mode) {
         closeActionDropdowns();
         if (!isCurrentlyHidden) return;
 
-        if (isLoadingEliminationContext) return;
+        const reqId = ++eliminationContextRequestId;
         isLoadingEliminationContext = true;
+        pendingEliminationContext = null;
 
-        const sel = document.getElementById('select-eliminer');
-        const btnElim = document.getElementById('btn-open-elim');
-        const prevBtnText = btnElim ? btnElim.innerText : '';
-
-        if (sel) {
-            sel.innerHTML = '<option value="" disabled selected>Chargement...</option>';
-            sel.selectedIndex = 0;
-        }
-        if (btnElim) {
-            btnElim.disabled = true;
-            btnElim.innerText = '⏳...';
-        }
+        // Affichage immédiat depuis l'état local (0 ms d'attente)
+        renderEliminerTouchList(null);
+        showEliminationSyncNotice('⏳ Synchronisation du niveau, du chrono et des joueurs actifs...');
+        updateEliminationConfirmButtonState();
         wrapElim.classList.remove('hidden');
 
         try {
             const ctx = await fetchEliminationContextLight();
+            if (reqId !== eliminationContextRequestId) return;
+
             pendingEliminationContext = {
                 niveau: ctx.niveau,
                 secondesRestantes: ctx.secondesRestantes,
                 fetchedAt: Date.now()
             };
-            populateEliminerDropdown(ctx.eliminablePlayers);
-            if (sel) {
-                sel.selectedIndex = 0;
-                sel.focus();
+
+            const stillAvailable = selectedPlayerForElimination &&
+                ctx.eliminablePlayers.some(p => p.toLowerCase() === selectedPlayerForElimination.toLowerCase());
+
+            if (selectedPlayerForElimination && !stillAvailable) {
+                const previousSelection = selectedPlayerForElimination;
+                selectedPlayerForElimination = null;
+                const confirmPanel = document.getElementById('elim-confirm-panel');
+                if (confirmPanel) confirmPanel.classList.add('hidden');
+                renderEliminerTouchList(ctx.eliminablePlayers);
+                showEliminationSyncNotice(`⚠️ ${previousSelection} vient d'être éliminé ou n'est plus actif : sélection annulée.`);
+            } else {
+                renderEliminerTouchList(ctx.eliminablePlayers);
+                showEliminationSyncNotice('');
             }
         } catch (err) {
+            if (reqId !== eliminationContextRequestId) return;
             console.warn("Repli contexte d'élimination local :", err);
             const snap = getCurrentEliminationClockSnapshot();
             pendingEliminationContext = {
@@ -197,16 +348,12 @@ async function toggleActionDropdown(mode) {
                 secondesRestantes: snap.secondesRestantes,
                 fetchedAt: Date.now()
             };
-            populateEliminerDropdown();
-            if (sel) {
-                sel.selectedIndex = 0;
-                sel.focus();
-            }
+            renderEliminerTouchList(null);
+            showEliminationSyncNotice('');
         } finally {
-            isLoadingEliminationContext = false;
-            if (btnElim) {
-                btnElim.disabled = false;
-                btnElim.innerText = prevBtnText || (isMaster ? 'Éliminer (X)' : 'Éliminer');
+            if (reqId === eliminationContextRequestId) {
+                isLoadingEliminationContext = false;
+                updateEliminationConfirmButtonState();
             }
         }
     } else if (mode === 'reint') {
@@ -224,10 +371,7 @@ async function toggleActionDropdown(mode) {
 async function onSelectEliminerChange() {
     const sel = document.getElementById('select-eliminer');
     if (!sel || !sel.value) return;
-    const joueur = sel.value;
-    closeActionDropdowns();
-    await eliminerJoueur(joueur);
-    if (sel) sel.value = '';
+    selectPlayerForElimination(sel.value);
 }
 
 function onSelectReintegrerChange() {
@@ -1012,6 +1156,16 @@ function changeLevelBy(delta, resetTime) {
     }
 }
 
+async function confirmSelectedElimination() {
+    if (isLoadingEliminationContext) {
+        updateEliminationConfirmButtonState();
+        return;
+    }
+    const joueur = selectedPlayerForElimination;
+    if (!joueur) return;
+    await eliminerJoueur(joueur);
+}
+
 async function eliminerJoueur(joueurParam) {
     if (typeof hasValidSession12h === 'function' && !hasValidSession12h()) {
         if (typeof showLoginGate === 'function') {
@@ -1021,11 +1175,12 @@ async function eliminerJoueur(joueurParam) {
     }
 
     const selElim = document.getElementById('select-eliminer');
-    const joueur = joueurParam || (selElim ? selElim.value : '');
+    const joueur = joueurParam || selectedPlayerForElimination || (selElim ? selElim.value : '');
     if (!joueur) return;
 
     if (joueursEliminesHistorique.some(item => String(item.joueur).toLowerCase() === String(joueur).toLowerCase())) {
         alert(`⚠️ ${joueur} est déjà enregistré dans le classement de ce tournoi.`);
+        cancelEliminationSelection();
         return;
     }
 
@@ -1034,8 +1189,6 @@ async function eliminerJoueur(joueurParam) {
         clubPassword = await demanderMotDePasseClubAsync();
         if (!clubPassword) return;
     }
-
-    if (!confirm(`Confirmez-vous l'élimination définitive de ${joueur} ?`)) return;
 
     if (!scriptUrl || !activeTournoiId) return;
 
@@ -1053,10 +1206,17 @@ async function eliminerJoueur(joueurParam) {
     }
 
     const btnElim = document.getElementById('btn-open-elim');
+    const btnConfirm = document.getElementById('btn-confirm-elim');
     const prevLabel = btnElim ? btnElim.innerText : '';
+    const prevConfirmLabel = btnConfirm ? btnConfirm.innerText : '';
+
     if (btnElim) {
         btnElim.disabled = true;
         btnElim.innerText = '⏳ Enregistrement...';
+    }
+    if (btnConfirm) {
+        btnConfirm.disabled = true;
+        btnConfirm.innerText = '⏳ Enregistrement...';
     }
 
     const activeToken = (typeof getAuthTokenForRequests === 'function') ? getAuthTokenForRequests() : sessionToken;
@@ -1096,6 +1256,8 @@ async function eliminerJoueur(joueurParam) {
             alert("❌ " + (json.message || "Erreur lors de l'élimination."));
             return;
         }
+
+        closeActionDropdowns();
 
         const hasTableAlertOnThisElim = !!(
             json.state &&
@@ -1142,6 +1304,10 @@ async function eliminerJoueur(joueurParam) {
         if (btnElim) {
             btnElim.disabled = false;
             btnElim.innerText = prevLabel || (isMaster ? 'Éliminer (X)' : 'Éliminer');
+        }
+        if (btnConfirm) {
+            btnConfirm.innerText = prevConfirmLabel || 'Confirmer l’élimination';
+            updateEliminationConfirmButtonState();
         }
     }
 }

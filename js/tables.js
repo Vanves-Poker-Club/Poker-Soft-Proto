@@ -1,4 +1,6 @@
 let isGeneratingTables = false;
+let isTableSwapInFlight = false;
+let draggedData = null;
 
 function getDefaultTableMeta(tNum) {
     const idx = Math.max(0, (parseInt(tNum, 10) || 1) - 1);
@@ -66,6 +68,7 @@ function syncSurnombreControlsUI() {
     const container = document.getElementById('master-surnombre-container');
     const chk = document.getElementById('chk-allow-surnombre');
     const btnGenerer = document.getElementById('btn-generer-tables');
+    const statusEl = document.getElementById('table-status-msg');
 
     if (chk) {
         chk.checked = !!autoriserSurnombre;
@@ -88,6 +91,18 @@ function syncSurnombreControlsUI() {
             btnGenerer.disabled = false;
             btnGenerer.innerText = '🎲 Créer / Mélanger les tables';
             btnGenerer.className = 'btn-amber';
+        }
+    }
+    if (statusEl) {
+        if (!isMaster) {
+            statusEl.style.display = 'none';
+        } else if (tablesGenerees !== null || isGeneratingTables) {
+            statusEl.style.display = 'none';
+        } else {
+            statusEl.style.display = '';
+            if (!statusEl.innerText || statusEl.innerText.trim() === '') {
+                statusEl.innerText = "Tables non générées. Cliquez sur le bouton ci-dessus pour répartir les joueurs.";
+            }
         }
     }
 }
@@ -290,7 +305,8 @@ async function genererTables() {
     syncSurnombreControlsUI();
 
     const statusEl = document.getElementById('table-status-msg');
-    if (statusEl) {
+    if (statusEl && isMaster) {
+        statusEl.style.display = '';
         statusEl.innerText = "Génération des tables en cours sur le serveur...";
     }
 
@@ -331,7 +347,7 @@ async function genererTables() {
                 return;
             }
             alert("❌ " + (json.message || "Erreur lors de la génération des tables."));
-            if (statusEl && tablesGenerees === null) {
+            if (statusEl && tablesGenerees === null && isMaster) {
                 statusEl.innerText = "Tables non générées. Cliquez sur le bouton ci-dessus pour répartir les joueurs.";
             }
             return;
@@ -341,7 +357,7 @@ async function genererTables() {
             applyAuthoritativeTournamentState(tournoiCibleId, json.state, json.serverTime);
         }
 
-        if (statusEl && json.statusMessage) {
+        if (statusEl && json.statusMessage && isMaster) {
             statusEl.innerText = json.statusMessage;
         }
 
@@ -349,7 +365,7 @@ async function genererTables() {
     } catch (err) {
         console.error("Erreur génération tables serveur :", err);
         alert("⚠️ Impossible de générer les tables côté serveur (" + err.message + ").");
-        if (statusEl && tablesGenerees === null) {
+        if (statusEl && tablesGenerees === null && isMaster) {
             statusEl.innerText = "Tables non générées. Cliquez sur le bouton ci-dessus pour répartir les joueurs.";
         }
     } finally {
@@ -361,52 +377,72 @@ async function genererTables() {
     }
 }
 
+function buildCompactAssignmentBannerHtml() {
+    if (typeof currentUserPseudo !== 'string' || currentUserPseudo.trim() === '') {
+        return '';
+    }
+
+    let myAssignment = null;
+    if (tablesGenerees) {
+        for (const [tNum, seats] of Object.entries(tablesGenerees)) {
+            const foundSeat = seats.find(s => s.player && isCurrentUserPseudo(s.player));
+            if (foundSeat) {
+                myAssignment = {
+                    tNum: tNum,
+                    tableName: getTableDisplayName(tNum),
+                    seatNum: foundSeat.seat,
+                    color: getTableColor(tNum)
+                };
+                break;
+            }
+        }
+    }
+
+    if (myAssignment) {
+        const cleanTableLabel = String(myAssignment.tableName || '').replace(/^table\s+/i, '').trim();
+        const displayTablePart = cleanTableLabel ? `table ${cleanTableLabel}` : myAssignment.tableName;
+        return `
+            <div class="my-table-banner my-table-banner-compact" style="border-left-color:${myAssignment.color};">
+                Vous êtes à la <span class="my-table-accent" style="color:${myAssignment.color};">${displayTablePart}</span> siège <span class="my-table-accent" style="color:${myAssignment.color};">${myAssignment.seatNum}</span>
+            </div>
+        `;
+    }
+
+    const isEliminated = Array.isArray(joueursEliminesHistorique) &&
+        joueursEliminesHistorique.some(item => isCurrentUserPseudo(item.joueur));
+
+    if (isEliminated) {
+        return `<div class="my-table-banner my-table-banner-compact" style="border-left-color:#f43f5e;">Vous êtes éliminé de ce tournoi.</div>`;
+    }
+
+    if (isMaster) {
+        return '';
+    }
+
+    return `<div class="my-table-banner my-table-banner-compact" style="border-left-color:#64748b;">Vous n'êtes pas assigné à une table sur ce tournoi.</div>`;
+}
+
 function renderTablesUI() {
     syncSurnombreControlsUI();
 
     const container = document.getElementById('poker-tables-container');
+    if (!container) return;
+    container.classList.add('poker-table-grid');
     container.innerHTML = '';
 
+    const myBannerHtml = buildCompactAssignmentBannerHtml();
+
     if (!tablesGenerees) {
-        container.innerHTML = `<p class="muted-text" style="font-style:italic;">Aucune table générée pour le moment.</p>`;
+        container.innerHTML = myBannerHtml + `<p class="muted-text" style="grid-column:1 / -1; font-style:italic;">Aucune table générée pour le moment.</p>`;
         return;
     }
 
     ensureTablesMeta();
-    const allowDrag = !!isMaster;
+    const allowDrag = !!(isMaster && !isTableSwapInFlight);
 
-    let myAssignment = null;
-    for (const [tNum, seats] of Object.entries(tablesGenerees)) {
-        const foundSeat = seats.find(s => s.player && isCurrentUserPseudo(s.player));
-        if (foundSeat) {
-            myAssignment = {
-                tNum: tNum,
-                tableName: getTableDisplayName(tNum),
-                seatNum: foundSeat.seat,
-                color: getTableColor(tNum)
-            };
-            break;
-        }
-    }
-
-    let myBannerHtml = '';
-    if (typeof currentUserPseudo === 'string' && currentUserPseudo.trim() !== '') {
-        if (myAssignment) {
-            const cleanTableLabel = String(myAssignment.tableName || '').replace(/^table\s+/i, '').trim();
-            const displayTablePart = cleanTableLabel ? `table ${cleanTableLabel}` : myAssignment.tableName;
-            myBannerHtml = `
-                <div class="my-table-banner" style="border-left-color:${myAssignment.color};">
-                    Vous êtes à la <span class="my-table-accent" style="color:${myAssignment.color};">${displayTablePart}</span> siège <span class="my-table-accent" style="color:${myAssignment.color};">${myAssignment.seatNum}</span>
-                </div>
-            `;
-        } else {
-            const isEliminated = Array.isArray(joueursEliminesHistorique) &&
-                joueursEliminesHistorique.some(item => isCurrentUserPseudo(item.joueur));
-            myBannerHtml = isEliminated
-                ? `<div class="my-table-banner" style="border-left-color:#f43f5e;">Vous êtes éliminé de ce tournoi.</div>`
-                : `<div class="my-table-banner" style="border-left-color:#64748b;">Vous n'êtes pas assigné à une table sur ce tournoi.</div>`;
-        }
-    }
+    const swapBannerHtml = isTableSwapInFlight
+        ? `<div class="alert table-swap-lock-banner">⏳ Synchronisation du déplacement de siège en cours...</div>`
+        : '';
 
     let cardsHtml = '';
     for (const [tNum, seats] of Object.entries(tablesGenerees)) {
@@ -419,7 +455,7 @@ function renderTablesUI() {
         seats.forEach(s => {
             const isMe = !!(s.player && isCurrentUserPseudo(s.player));
             const playerDisplay = s.player
-                ? `<span class="seat-player ${isMe ? 'current-user-name' : ''}">${s.player}${isMe ? '<span class="current-user-tag">Moi</span>' : ''}</span>`
+                ? `<span class="seat-player ${isMe ? 'current-user-name current-user-glacier-name' : ''}">${s.player}${isMe ? '<span class="current-user-tag current-user-tag-glacier">Moi</span>' : ''}</span>`
                 : `<span class="seat-empty">Siège vide</span>`;
             const safePlayer = s.player ? s.player.replace(/'/g, "\\'") : '';
             const draggableAttr = (s.player && allowDrag)
@@ -429,10 +465,11 @@ function renderTablesUI() {
                 ? `ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event, '${tNum}', '${s.seat}')"`
                 : '';
             const cursorStyle = (s.player && allowDrag) ? 'cursor:grab;' : 'cursor:default;';
-            const meSeatClass = isMe ? ' current-user-highlight' : '';
+            const meSeatClass = isMe ? ' current-user-highlight current-user-glacier-highlight' : '';
+            const lockClass = isTableSwapInFlight ? ' swap-locked' : '';
 
             seatsHtml += `
-                <div class="seat-item${meSeatClass} ${allowDrag ? '' : 'no-drag'}" ${draggableAttr} ${dropAttrs} style="${cursorStyle}">
+                <div class="seat-item${meSeatClass}${lockClass} ${allowDrag ? '' : 'no-drag'}" ${draggableAttr} ${dropAttrs} style="${cursorStyle}">
                     <span class="seat-num">Siège ${s.seat}</span>
                     ${playerDisplay}
                 </div>
@@ -440,7 +477,7 @@ function renderTablesUI() {
         });
 
         let customizerHtml = '';
-        if (allowDrag) {
+        if (isMaster) {
             const swatchesHtml = PALETTE_COULEURS_CLUB.map(c => {
                 const isActive = (c.hex.toLowerCase() === tableColor.toLowerCase()) ? 'active' : '';
                 const safeLabel = c.label.replace(/'/g, "\\'");
@@ -473,33 +510,40 @@ function renderTablesUI() {
         `;
     }
 
-    container.innerHTML = myBannerHtml + `<div class="poker-table-grid">${cardsHtml}</div>`;
+    container.innerHTML = myBannerHtml + swapBannerHtml + cardsHtml;
 }
 
-let draggedData = null;
 function onDragStart(event, tableNum, seatNum, playerName) {
-    if (!isMaster) {
+    if (!isMaster || isTableSwapInFlight) {
         if (event) event.preventDefault();
         return;
     }
     draggedData = { tableNum, seatNum, playerName };
-    event.dataTransfer.setData('text/plain', playerName);
+    if (event && event.dataTransfer) {
+        event.dataTransfer.setData('text/plain', playerName);
+    }
 }
 
 function onDragOver(event) {
-    if (!isMaster) return;
+    if (!isMaster || isTableSwapInFlight) return;
     event.preventDefault();
-    event.currentTarget.classList.add('drag-over');
+    if (event && event.currentTarget) {
+        event.currentTarget.classList.add('drag-over');
+    }
 }
 
 function onDragLeave(event) {
-    event.currentTarget.classList.remove('drag-over');
+    if (event && event.currentTarget) {
+        event.currentTarget.classList.remove('drag-over');
+    }
 }
 
-function onDrop(event, targetTableNum, targetSeatNum) {
+async function onDrop(event, targetTableNum, targetSeatNum) {
     event.preventDefault();
-    event.currentTarget.classList.remove('drag-over');
-    if (!isMaster) {
+    if (event && event.currentTarget) {
+        event.currentTarget.classList.remove('drag-over');
+    }
+    if (!isMaster || isTableSwapInFlight) {
         draggedData = null;
         return;
     }
@@ -508,22 +552,47 @@ function onDrop(event, targetTableNum, targetSeatNum) {
     const srcTable = draggedData.tableNum;
     const srcSeat = draggedData.seatNum;
     const movingPlayer = draggedData.playerName;
+    draggedData = null;
 
-    const targetSeatObj = tablesGenerees[targetTableNum].find(s => s.seat == targetSeatNum);
+    if (!tablesGenerees || !tablesGenerees[srcTable] || !tablesGenerees[targetTableNum]) return;
+    if (String(srcTable) === String(targetTableNum) && String(srcSeat) === String(targetSeatNum)) return;
+
+    const srcSeatObj = tablesGenerees[srcTable].find(s => String(s.seat) === String(srcSeat));
+    const targetSeatObj = tablesGenerees[targetTableNum].find(s => String(s.seat) === String(targetSeatNum));
+    if (!srcSeatObj || !targetSeatObj) return;
+
+    const snapshotTables = JSON.parse(JSON.stringify(tablesGenerees));
     const targetPlayer = targetSeatObj.player;
 
-    tablesGenerees[srcTable].find(s => s.seat == srcSeat).player = targetPlayer;
+    srcSeatObj.player = targetPlayer;
     targetSeatObj.player = movingPlayer;
 
-    draggedData = null;
-    const dstName = getTableDisplayName(targetTableNum);
-    const srcName = getTableDisplayName(srcTable);
-    if (targetPlayer) {
-        addLiveHistoryEntry('move', `🔄 Échange manuel : <b>${movingPlayer}</b> (${srcName} S.${srcSeat}) ↔ <b>${targetPlayer}</b> (${dstName} S.${targetSeatNum})`);
-    } else {
-        addLiveHistoryEntry('move', `🔄 Déplacement manuel : <b>${movingPlayer}</b> (${srcName} S.${srcSeat} ➔ ${dstName} S.${targetSeatNum})`);
-    }
+    isTableSwapInFlight = true;
     renderTablesUI();
-    verifierEtReequilibrer();
-    saveGameStateToSheet();
+
+    try {
+        const dstName = getTableDisplayName(targetTableNum);
+        const srcName = getTableDisplayName(srcTable);
+        if (targetPlayer) {
+            addLiveHistoryEntry('move', `🔄 Échange manuel : <b>${movingPlayer}</b> (${srcName} S.${srcSeat}) ↔ <b>${targetPlayer}</b> (${dstName} S.${targetSeatNum})`);
+        } else {
+            addLiveHistoryEntry('move', `🔄 Déplacement manuel : <b>${movingPlayer}</b> (${srcName} S.${srcSeat} ➔ ${dstName} S.${targetSeatNum})`);
+        }
+
+        verifierEtReequilibrer();
+
+        if (typeof saveGameStateToSheet === 'function') {
+            await saveGameStateToSheet();
+        }
+        if (typeof flushDebouncedSaveState === 'function') {
+            await flushDebouncedSaveState();
+        }
+    } catch (err) {
+        console.error("Erreur lors de la synchronisation du swap sur les tables :", err);
+        tablesGenerees = snapshotTables;
+        alert("⚠️ Impossible de confirmer le déplacement sur le serveur. Le placement a été rétabli.");
+    } finally {
+        isTableSwapInFlight = false;
+        renderTablesUI();
+    }
 }

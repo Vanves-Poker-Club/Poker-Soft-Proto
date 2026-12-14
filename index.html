@@ -8,7 +8,7 @@
     <title>Vanves Poker Club Manager - Connected</title>
     <link rel="icon" type="image/png" href="assets/logo-club.jpg">
     <link rel="apple-touch-icon" href="assets/logo-club.jpg">
-    <link rel="stylesheet" href="style.css?v=5">
+    <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -207,11 +207,29 @@
                         </div>
                     </div>
 
-                    <div id="dropdown-elim-wrapper" class="live-action-popover hidden">
-                        <select id="select-eliminer" onchange="onSelectEliminerChange()" style="margin-bottom:0; flex:1;">
+                    <div id="dropdown-elim-wrapper" class="elim-picker-box hidden">
+                        <div class="elim-picker-header">
+                            <span class="elim-picker-title">❌ Touchez le joueur éliminé :</span>
+                            <button type="button" onclick="closeActionDropdowns()" style="width:auto; margin:0; padding:0.4rem 0.75rem; background:#475569; color:white; font-size:0.85rem;" title="Fermer">✕ Fermer</button>
+                        </div>
+
+                        <div id="elim-sync-notice" class="elim-sync-notice hidden"></div>
+
+                        <select id="select-eliminer" onchange="onSelectEliminerChange()" class="hidden" aria-hidden="true">
                             <option value="" disabled selected>-- Sélectionnez un joueur à éliminer --</option>
                         </select>
-                        <button type="button" onclick="closeActionDropdowns()" style="width:auto; margin:0; padding:0.5rem 0.75rem; background:#475569; color:white; font-size:0.875rem;" title="Fermer">✕</button>
+
+                        <div id="elim-touch-list" class="elim-touch-list"></div>
+
+                        <div id="elim-confirm-panel" class="elim-confirm-panel hidden">
+                            <div class="elim-confirm-label">Confirmer l'élimination définitive de :</div>
+                            <div id="elim-confirm-pseudo" class="elim-confirm-pseudo"></div>
+                            <div id="elim-confirm-meta" class="elim-confirm-meta"></div>
+                            <div class="elim-confirm-actions">
+                                <button type="button" onclick="cancelEliminationSelection()" style="background:#475569; color:white;">Annuler</button>
+                                <button type="button" id="btn-confirm-elim" onclick="confirmSelectedElimination()" class="btn-rose" disabled>Confirmer l’élimination</button>
+                            </div>
+                        </div>
                     </div>
 
                     <div id="dropdown-reint-wrapper" class="live-action-popover hidden">
