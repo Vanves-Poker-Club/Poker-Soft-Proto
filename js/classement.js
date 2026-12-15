@@ -84,7 +84,7 @@ function renderClassementUI() {
     const canDragNow = !!(isMaster && !isSavingClassement);
 
     const statusBanner = isSavingClassement
-        ? `<div class="alert alert-action" style="margin-bottom:1rem;">⏳ ${classementSyncStatus || "Enregistrement du classement en cours sur le serveur..."}</div>`
+        ? `<div class="alert alert-action" style="margin-bottom:1rem;">🔒 ${classementSyncStatus || "Enregistrement du classement en cours sur le serveur..."}</div>`
         : '';
 
     if (isSNG) {
@@ -118,7 +118,7 @@ function renderClassementUI() {
                 eliminesTable.forEach(item => {
                     const safePlayer = item.joueur.replace(/'/g, "\\'");
                     const draggableAttr = canDragNow
-                        ? `draggable="true" ondragstart="onDragClassementStart(event, '${safePlayer}')" ondragend="onDragClassementEnd()" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDropClassement(event, '${safePlayer}')"`
+                        ? `draggable="true" ondragstart="onDragClassementStart(event, '${safePlayer}')" ondragend="onDragClassementEnd()" ondragover="onDragClassementOver(event)" ondragleave="onDragClassementLeave(event)" ondrop="onDropClassement(event, '${safePlayer}')"`
                         : `draggable="false"`;
                     const rankBadge = item.classement === 1 ? `🏆 #1` : `#${item.classement}`;
                     const isMe = isCurrentUserPseudo(item.joueur);
@@ -163,7 +163,7 @@ function renderClassementUI() {
     eliminesTries.forEach((item) => {
         const safePlayer = item.joueur.replace(/'/g, "\\'");
         const draggableAttr = canDragNow
-            ? `draggable="true" ondragstart="onDragClassementStart(event, '${safePlayer}')" ondragend="onDragClassementEnd()" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDropClassement(event, '${safePlayer}')"`
+            ? `draggable="true" ondragstart="onDragClassementStart(event, '${safePlayer}')" ondragend="onDragClassementEnd()" ondragover="onDragClassementOver(event)" ondragleave="onDragClassementLeave(event)" ondrop="onDropClassement(event, '${safePlayer}')"`
             : `draggable="false"`;
         const rankBadge = item.classement === 1 ? `🏆 #1` : `#${item.classement}`;
         const isMe = isCurrentUserPseudo(item.joueur);
@@ -193,17 +193,54 @@ function onDragClassementStart(event, playerName) {
     }
     isDraggingClassement = true;
     draggedPlayerName = playerName;
-    event.dataTransfer.setData('text/plain', playerName);
+    if (event && event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', playerName);
+    }
+}
+
+function onDragClassementOver(event) {
+    if (!isMaster || isSavingClassement || !isDraggingClassement || !draggedPlayerName) {
+        if (event) {
+            event.preventDefault();
+            if (event.dataTransfer) {
+                event.dataTransfer.dropEffect = 'none';
+            }
+        }
+        return;
+    }
+    if (event) {
+        event.preventDefault();
+        if (event.dataTransfer) {
+            event.dataTransfer.dropEffect = 'move';
+        }
+        if (event.currentTarget && event.currentTarget.classList) {
+            event.currentTarget.classList.add('drag-over');
+        }
+    }
+}
+
+function onDragClassementLeave(event) {
+    if (event && event.currentTarget && event.currentTarget.classList) {
+        event.currentTarget.classList.remove('drag-over');
+    }
 }
 
 function onDragClassementEnd() {
     isDraggingClassement = false;
     draggedPlayerName = null;
+    document.querySelectorAll('.classement-item.drag-over').forEach(el => {
+        el.classList.remove('drag-over');
+    });
 }
 
 async function onDropClassement(event, targetPlayerName) {
-    event.preventDefault();
-    event.currentTarget.classList.remove('drag-over');
+    if (event) {
+        event.preventDefault();
+        if (event.currentTarget && event.currentTarget.classList) {
+            event.currentTarget.classList.remove('drag-over');
+        }
+    }
     isDraggingClassement = false;
 
     if (isSavingClassement) {
@@ -233,100 +270,102 @@ async function onDropClassement(event, targetPlayerName) {
 
     if (!srcItem || !dstItem) return;
 
-    if (isSNG) {
-        if (String(srcItem.origTableId) !== String(dstItem.origTableId)) {
-            alert("❌ En mode SNG, le glisser-déposer n'est autorisé qu'à l'intérieur de la même table.");
+    try {
+        if (isSNG) {
+            if (String(srcItem.origTableId) !== String(dstItem.origTableId)) {
+                alert("❌ En mode SNG, le glisser-déposer n'est autorisé qu'à l'intérieur de la même table.");
+                return;
+            }
+
+            const tableId = String(srcItem.origTableId);
+            let tableList = allItems
+                .filter(i => String(i.origTableId) === tableId)
+                .sort((a, b) => a.classement - b.classement);
+
+            const fromIdx = tableList.findIndex(i => i.joueur === srcItem.joueur);
+            const toIdx = tableList.findIndex(i => i.joueur === dstItem.joueur);
+            if (fromIdx === -1 || toIdx === -1) return;
+
+            const [moved] = tableList.splice(fromIdx, 1);
+            tableList.splice(toIdx, 0, moved);
+
+            const existingRanks = tableList.map(i => Number(i.classement) || 0).sort((a, b) => a - b);
+            tableList.forEach((item, idx) => {
+                item.classement = existingRanks[idx] || (idx + 1);
+            });
+
+            const otherItems = allItems.filter(i => String(i.origTableId) !== tableId);
+            joueursEliminesHistorique = [...otherItems, ...tableList];
+
+            setClassementSavingState(true, `Enregistrement du classement de ${getTableDisplayName(tableId)}...`);
+            saveGameStateToSheet();
+            if (typeof flushDebouncedSaveState === 'function') {
+                await flushDebouncedSaveState();
+            }
+
+            if (scriptUrl && activeTournoiId) {
+                const classementMap = {};
+                tableList.forEach(item => { classementMap[item.joueur] = item.classement; });
+                enqueuePostRequest({
+                    tournoiId: activeTournoiId,
+                    action: "updateClassementBatch",
+                    masterToken: masterToken,
+                    tableNum: tableId,
+                    classementMap: classementMap
+                });
+                if (typeof flushPendingQueue === 'function') {
+                    await flushPendingQueue();
+                }
+            }
             return;
         }
 
-        const tableId = String(srcItem.origTableId);
-        let tableList = allItems
-            .filter(i => String(i.origTableId) === tableId)
-            .sort((a, b) => a.classement - b.classement);
+        let eliminesTries = allItems.sort((a, b) => a.classement - b.classement);
+        const fromIndex = eliminesTries.findIndex(i => i.joueur === srcItem.joueur);
+        const toIndex = eliminesTries.findIndex(i => i.joueur === dstItem.joueur);
+        if (fromIndex === -1 || toIndex === -1) return;
 
-        const fromIdx = tableList.findIndex(i => i.joueur === srcItem.joueur);
-        const toIdx = tableList.findIndex(i => i.joueur === dstItem.joueur);
-        if (fromIdx === -1 || toIdx === -1) return;
+        const [movedItem] = eliminesTries.splice(fromIndex, 1);
+        eliminesTries.splice(toIndex, 0, movedItem);
 
-        const [moved] = tableList.splice(fromIdx, 1);
-        tableList.splice(toIdx, 0, moved);
+        let actifsRestants = 0;
+        if (tablesGenerees) {
+            for (const seats of Object.values(tablesGenerees)) {
+                actifsRestants += seats.filter(s => s.player !== null).length;
+            }
+        }
+        const rangDepart = actifsRestants + 1;
 
-        const existingRanks = tableList.map(i => Number(i.classement) || 0).sort((a, b) => a - b);
-        tableList.forEach((item, idx) => {
-            item.classement = existingRanks[idx] || (idx + 1);
+        eliminesTries.forEach((item, idx) => {
+            item.classement = rangDepart + idx;
         });
 
-        const otherItems = allItems.filter(i => String(i.origTableId) !== tableId);
-        joueursEliminesHistorique = [...otherItems, ...tableList];
-
-        setClassementSavingState(true, `Enregistrement du classement de ${getTableDisplayName(tableId)}...`);
+        joueursEliminesHistorique = eliminesTries;
+        setClassementSavingState(true, "Enregistrement du classement du tournoi...");
         saveGameStateToSheet();
         if (typeof flushDebouncedSaveState === 'function') {
             await flushDebouncedSaveState();
         }
 
+        let classementMap = {};
+        joueursEliminesHistorique.forEach(item => {
+            classementMap[item.joueur] = item.classement;
+        });
+
         if (scriptUrl && activeTournoiId) {
-            const classementMap = {};
-            tableList.forEach(item => { classementMap[item.joueur] = item.classement; });
             enqueuePostRequest({
                 tournoiId: activeTournoiId,
                 action: "updateClassementBatch",
                 masterToken: masterToken,
-                tableNum: tableId,
                 classementMap: classementMap
             });
             if (typeof flushPendingQueue === 'function') {
                 await flushPendingQueue();
             }
         }
+    } finally {
         setClassementSavingState(false, "");
-        return;
     }
-
-    let eliminesTries = allItems.sort((a, b) => a.classement - b.classement);
-    const fromIndex = eliminesTries.findIndex(i => i.joueur === srcItem.joueur);
-    const toIndex = eliminesTries.findIndex(i => i.joueur === dstItem.joueur);
-    if (fromIndex === -1 || toIndex === -1) return;
-
-    const [movedItem] = eliminesTries.splice(fromIndex, 1);
-    eliminesTries.splice(toIndex, 0, movedItem);
-
-    let actifsRestants = 0;
-    if (tablesGenerees) {
-        for (const seats of Object.values(tablesGenerees)) {
-            actifsRestants += seats.filter(s => s.player !== null).length;
-        }
-    }
-    const rangDepart = actifsRestants + 1;
-
-    eliminesTries.forEach((item, idx) => {
-        item.classement = rangDepart + idx;
-    });
-
-    joueursEliminesHistorique = eliminesTries;
-    setClassementSavingState(true, "Enregistrement du classement du tournoi...");
-    saveGameStateToSheet();
-    if (typeof flushDebouncedSaveState === 'function') {
-        await flushDebouncedSaveState();
-    }
-
-    let classementMap = {};
-    joueursEliminesHistorique.forEach(item => {
-        classementMap[item.joueur] = item.classement;
-    });
-
-    if (scriptUrl && activeTournoiId) {
-        enqueuePostRequest({
-            tournoiId: activeTournoiId,
-            action: "updateClassementBatch",
-            masterToken: masterToken,
-            classementMap: classementMap
-        });
-        if (typeof flushPendingQueue === 'function') {
-            await flushPendingQueue();
-        }
-    }
-    setClassementSavingState(false, "");
 }
 
 function renderClassementGeneralMTTUI() {

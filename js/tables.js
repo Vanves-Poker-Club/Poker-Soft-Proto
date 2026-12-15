@@ -473,6 +473,7 @@ function renderTablesUI() {
     const container = document.getElementById('poker-tables-container');
     if (!container) return;
     container.classList.add('poker-table-grid');
+    container.classList.toggle('swap-in-flight', !!isTableSwapInFlight);
     container.innerHTML = '';
 
     const myBannerHtml = buildCompactAssignmentBannerHtml();
@@ -505,8 +506,8 @@ function renderTablesUI() {
                 : `<span class="seat-empty">Siège vide</span>`;
             const safePlayer = s.player ? s.player.replace(/'/g, "\\'") : '';
             const draggableAttr = (s.player && allowDrag)
-                ? `draggable="true" ondragstart="onDragStart(event, '${tNum}', '${s.seat}', '${safePlayer}')"`
-                : `draggable="false"`;
+                ? `draggable="true" onmousedown="onSeatMouseDown(event)" ondragstart="onDragStart(event, '${tNum}', '${s.seat}', '${safePlayer}')"`
+                : `draggable="false" onmousedown="onLockedSeatMouseDown(event)"`;
             const dropAttrs = allowDrag
                 ? `ondragenter="onDragEnter(event)" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event, '${tNum}', '${s.seat}')"`
                 : `ondragenter="blockLockedDragEvent(event)" ondragover="blockLockedDragEvent(event)" ondrop="blockLockedDragEvent(event)"`;
@@ -559,6 +560,22 @@ function renderTablesUI() {
     }
 
     container.innerHTML = myBannerHtml + swapBannerHtml + cardsHtml;
+}
+
+function onSeatMouseDown(event) {
+    if (!isMaster || isTableSwapInFlight) {
+        draggedData = null;
+        if (event) {
+            event.preventDefault();
+        }
+    }
+}
+
+function onLockedSeatMouseDown(event) {
+    draggedData = null;
+    if (event && isTableSwapInFlight) {
+        event.preventDefault();
+    }
 }
 
 function blockLockedDragEvent(event) {
