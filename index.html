@@ -8,7 +8,7 @@
     <title>Vanves Poker Club Manager - Connected</title>
     <link rel="icon" type="image/png" href="assets/logo-club.jpg">
     <link rel="apple-touch-icon" href="assets/logo-club.jpg">
-    <link rel="stylesheet" href="style.css?v=7">
+    <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -128,6 +128,11 @@
                 <button type="button" onclick="gererBoutonMaster()" id="btn-master-toggle" class="btn-tab btn-purple" title="Statut Directeur">👑 Directeur</button>
                 <button type="button" onclick="deconnecterSession12h()" id="btn-logout-session" class="btn-tab" title="Se déconnecter">🚪 Déco</button>
                 <button type="button" onclick="toggleThemeMode()" id="btn-theme-toggle" class="btn-tab btn-theme" title="Basculer entre le mode Nuit et le mode Jour">☀️ Jour</button>
+                <div id="master-music-control" class="music-control-box hidden" title="Volume de la musique de fond (Directeur uniquement)">
+                    <button type="button" id="btn-music-toggle" onclick="toggleMusicMute()" class="music-icon-btn" title="Couper / activer la musique de fond">🎵🔊</button>
+                    <input type="range" id="music-volume-slider" class="music-volume-slider" min="0" max="100" step="1" value="25" oninput="setMusicVolumeFromSlider(this.value)" onchange="setMusicVolumeFromSlider(this.value)" aria-label="Volume de la musique de fond">
+                    <span id="music-volume-label" class="music-volume-label">25%</span>
+                </div>
             </div>
         </header>
 
@@ -325,6 +330,6 @@
         </main>
     </div>
 
-    <script src="js/auth.js?v=13"></script>
+    <script src="js/auth.js?v=16"></script>
 </body>
 </html>

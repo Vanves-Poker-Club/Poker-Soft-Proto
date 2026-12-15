@@ -12,6 +12,16 @@ const PALETTE_COULEURS_CLUB = [
 
 const MAX_LIVE_HISTORY_ITEMS = 12;
 const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
+const STORAGE_MUSIC_VOLUME_KEY = 'poker_music_volume_v1';
+const STORAGE_MUSIC_MUTED_KEY = 'poker_music_muted_v1';
+
+// Remplace ces 4 chemins par tes 4 fichiers MP3 placés dans assets/music/
+const MUSIC_TRACKS = [
+    "assets/music/LeClubdeVanves.mp3",
+    "assets/music/V.A.N.V.E.S.mp3",
+    "assets/music/DonkeyDonkMan8.mp3",
+    "assets/music/Alinstinct.mp3"
+];
 
 function getSheetTabUrl(gid) {
     if (!sheetUrl || !gid) return "#";
