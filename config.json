@@ -2,5 +2,13 @@
   "scriptUrl": "https://script.google.com/macros/s/AKfycbwcTiiOjBeliTGBiuxZrMLTs9loMnftjKZ295N1_CzCjRC9e5_dB_0n5bbG_YLGV2fz/exec",
   "sheetUrl": "https://docs.google.com/spreadsheets/d/1aM_N2joaqFUQD00hfpR9JxJ5InAU4KWlV0DdVAdKBzc/edit",
   "gidClassementMTT": "1039264774",
-  "gidClassementSNG": "123311408"
+  "gidClassementSNG": "123311408",
+  "firebase": {
+    "apiKey": "AIzaSyCH3LSmCFf5O1e6CKokWNfJmtr5aXugq1E",
+    "authDomain": "vanves-poker-club-prod.firebaseapp.com",
+    "projectId": "vanves-poker-club-prod",
+    "storageBucket": "vanves-poker-club-prod.firebasestorage.app",
+    "messagingSenderId": "75896118599",
+    "appId": "1:75896118599:web:1e0beceb5183912d8e0062"
+  }
 }
