@@ -682,11 +682,15 @@ async function onDrop(event, targetTableNum, targetSeatNum) {
 
         verifierEtReequilibrer();
 
-        if (typeof saveGameStateToSheet === 'function') {
-            await saveGameStateToSheet();
-        }
-        if (typeof flushDebouncedSaveState === 'function') {
-            await flushDebouncedSaveState();
+        if (typeof saveGameStateImmediateAndFlush === 'function') {
+            await saveGameStateImmediateAndFlush();
+        } else {
+            if (typeof saveGameStateToSheet === 'function') {
+                saveGameStateToSheet();
+            }
+            if (typeof flushDebouncedSaveState === 'function') {
+                await flushDebouncedSaveState();
+            }
         }
     } catch (err) {
         console.error("Erreur lors de la synchronisation du swap sur les tables :", err);

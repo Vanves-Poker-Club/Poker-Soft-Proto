@@ -5,6 +5,7 @@ const SAVE_STATE_DEBOUNCE_MS = 600;
 
 let pendingRequests = [];
 let isFlushingQueue = false;
+let activeFlushPromise = null;
 let saveStateDebounceTimers = {};
 let saveStatePendingPayloads = {};
 
@@ -65,19 +66,19 @@ function scheduleDebouncedSaveState(payload) {
 
 async function flushDebouncedSaveState() {
     const keys = Object.keys(saveStatePendingPayloads);
-    if (keys.length === 0) return;
-
-    keys.forEach(tId => {
-        if (saveStateDebounceTimers[tId]) {
-            clearTimeout(saveStateDebounceTimers[tId]);
-            delete saveStateDebounceTimers[tId];
-        }
-        const latest = saveStatePendingPayloads[tId];
-        delete saveStatePendingPayloads[tId];
-        if (latest) {
-            enqueuePostRequest(latest);
-        }
-    });
+    if (keys.length > 0) {
+        keys.forEach(tId => {
+            if (saveStateDebounceTimers[tId]) {
+                clearTimeout(saveStateDebounceTimers[tId]);
+                delete saveStateDebounceTimers[tId];
+            }
+            const latest = saveStatePendingPayloads[tId];
+            delete saveStatePendingPayloads[tId];
+            if (latest) {
+                enqueuePostRequest(latest);
+            }
+        });
+    }
 
     await flushPendingQueue();
 }
@@ -125,80 +126,90 @@ function enqueuePostRequest(payload, options = {}) {
 }
 
 async function flushPendingQueue() {
-    if (!scriptUrl || isFlushingQueue || pendingRequests.length === 0 || !hasValidSession12h()) return;
+    if (!scriptUrl || pendingRequests.length === 0 || !hasValidSession12h()) return;
+
+    if (isFlushingQueue && activeFlushPromise) {
+        await activeFlushPromise;
+        if (pendingRequests.length === 0 || !hasValidSession12h()) return;
+    }
+
     isFlushingQueue = true;
+    activeFlushPromise = (async () => {
+        try {
+            const now = Date.now();
+            const remaining = [];
+            let unauthorizedDetected = false;
 
-    try {
-        const now = Date.now();
-        const remaining = [];
-        let unauthorizedDetected = false;
-
-        for (const item of pendingRequests) {
-            if (item.nextRetryAt > now) {
-                remaining.push(item);
-                continue;
-            }
-
-            item.attempts = (item.attempts || 0) + 1;
-            const latestTok = (typeof getAuthTokenForRequests === 'function') ? getAuthTokenForRequests() : sessionToken;
-            if (latestTok) {
-                item.payload.token = latestTok;
-                if (isMaster) item.payload.masterToken = latestTok;
-            }
-
-            try {
-                const res = await fetch(scriptUrl, {
-                    method: "POST",
-                    headers: { "Content-Type": "text/plain;charset=utf-8" },
-                    body: JSON.stringify(item.payload)
-                });
-                if (!res.ok) throw new Error("HTTP " + res.status);
-
-                const json = await res.json();
-                if (json && json.status === "error") {
-                    if (json.code === "UNAUTHORIZED") {
-                        unauthorizedDetected = true;
-                        break;
-                    }
-                    throw new Error(json.message || "Erreur Apps Script");
-                }
-            } catch (err) {
-                if (item.notifyErrorOnce && !item.notified) {
-                    item.notified = true;
-                    alert("⚠️ Erreur de script lors de l'enregistrement : l'action a été mise en file d'attente et sera réessayée automatiquement.");
-                }
-
-                if (item.attempts >= MAX_QUEUE_ATTEMPTS) {
-                    console.warn("Requête abandonnée après " + item.attempts + " tentatives :", item);
+            for (const item of pendingRequests) {
+                if (item.nextRetryAt > now) {
+                    remaining.push(item);
                     continue;
                 }
 
-                const delay = Math.min(30000, 3000 * Math.pow(1.5, Math.min(item.attempts, 6)));
-                item.nextRetryAt = Date.now() + delay;
-                remaining.push(item);
-            }
-        }
+                item.attempts = (item.attempts || 0) + 1;
+                const latestTok = (typeof getAuthTokenForRequests === 'function') ? getAuthTokenForRequests() : sessionToken;
+                if (latestTok) {
+                    item.payload.token = latestTok;
+                    if (isMaster) item.payload.masterToken = latestTok;
+                }
 
-        if (unauthorizedDetected) {
-            if (typeof isTournamentInProgress === 'function' && isTournamentInProgress()) {
-                console.warn("Erreur auth ignorée pendant un tournoi actif ; requêtes conservées en file.");
-                pendingRequests = remaining;
+                try {
+                    const res = await fetch(scriptUrl, {
+                        method: "POST",
+                        headers: { "Content-Type": "text/plain;charset=utf-8" },
+                        body: JSON.stringify(item.payload)
+                    });
+                    if (!res.ok) throw new Error("HTTP " + res.status);
+
+                    const json = await res.json();
+                    if (json && json.status === "error") {
+                        if (json.code === "UNAUTHORIZED") {
+                            unauthorizedDetected = true;
+                            break;
+                        }
+                        throw new Error(json.message || "Erreur Apps Script");
+                    }
+                } catch (err) {
+                    if (item.notifyErrorOnce && !item.notified) {
+                        item.notified = true;
+                        alert("⚠️ Erreur de script lors de l'enregistrement : l'action a été mise en file d'attente et sera réessayée automatiquement.");
+                    }
+
+                    if (item.attempts >= MAX_QUEUE_ATTEMPTS) {
+                        console.warn("Requête abandonnée après " + item.attempts + " tentatives :", item);
+                        continue;
+                    }
+
+                    const delay = Math.min(30000, 3000 * Math.pow(1.5, Math.min(item.attempts, 6)));
+                    item.nextRetryAt = Date.now() + delay;
+                    remaining.push(item);
+                }
+            }
+
+            if (unauthorizedDetected) {
+                if (typeof isTournamentInProgress === 'function' && isTournamentInProgress()) {
+                    console.warn("Erreur auth ignorée pendant un tournoi actif ; requêtes conservées en file.");
+                    pendingRequests = remaining;
+                    persistPendingQueue();
+                    return;
+                }
+                pendingRequests = [];
                 persistPendingQueue();
+                if (typeof handleUnauthorizedSession === 'function') {
+                    handleUnauthorizedSession("Votre session a expiré. Veuillez vous reconnecter.");
+                }
                 return;
             }
-            pendingRequests = [];
-            persistPendingQueue();
-            if (typeof handleUnauthorizedSession === 'function') {
-                handleUnauthorizedSession("Votre session a expiré. Veuillez vous reconnecter.");
-            }
-            return;
-        }
 
-        pendingRequests = remaining;
-        persistPendingQueue();
-    } finally {
-        isFlushingQueue = false;
-    }
+            pendingRequests = remaining;
+            persistPendingQueue();
+        } finally {
+            isFlushingQueue = false;
+            activeFlushPromise = null;
+        }
+    })();
+
+    return activeFlushPromise;
 }
 
 function startRetryQueueLoop() {

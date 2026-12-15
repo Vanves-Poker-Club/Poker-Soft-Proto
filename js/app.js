@@ -220,7 +220,7 @@ function applyAuthoritativeTournamentState(tournoiId, state, serverTime, options
         }
     }
 
-    if (!document.getElementById('tab-classement').classList.contains('hidden') && !isDraggingClassement) {
+    if (!document.getElementById('tab-classement').classList.contains('hidden') && !isDraggingClassement && !(typeof isSavingClassement !== 'undefined' && isSavingClassement)) {
         renderClassementUI();
     }
 }
@@ -237,7 +237,20 @@ function applyServerPayload(data) {
 
     updateClockOffsetFromPayload(data);
 
-    appData.allStates = data.allStates || {};
+    const swapActive = (typeof isTableSwapInFlight !== 'undefined' && isTableSwapInFlight);
+    const classementSavingActive = (typeof isSavingClassement !== 'undefined' && isSavingClassement);
+
+    if (!swapActive && !classementSavingActive) {
+        appData.allStates = data.allStates || {};
+    } else if (data.allStates) {
+        const currentAllStates = appData.allStates || {};
+        const mergedStates = Object.assign({}, data.allStates);
+        if (activeTournoiId && currentAllStates[activeTournoiId]) {
+            mergedStates[activeTournoiId] = currentAllStates[activeTournoiId];
+        }
+        appData.allStates = mergedStates;
+    }
+
     appData.tournoisTermines = data.tournoisTermines || {};
     appData.classementGeneralMTT = data.classementGeneralMTT || appData.classementGeneralMTT;
     appData.classementGeneralSNG = data.classementGeneralSNG || appData.classementGeneralSNG;
@@ -268,7 +281,7 @@ function applyServerPayload(data) {
         renderClassementGeneralSNGUI();
     }
 
-    if (!document.getElementById('tab-classement').classList.contains('hidden') && !isDraggingClassement) {
+    if (!document.getElementById('tab-classement').classList.contains('hidden') && !isDraggingClassement && !classementSavingActive) {
         renderClassementUI();
     }
 
@@ -276,20 +289,24 @@ function applyServerPayload(data) {
         const remoteState = appData.allStates[activeTournoiId];
         if (remoteState) {
             if (!isMaster) {
-                syncRemoteLiveState(remoteState);
+                if (!swapActive && !classementSavingActive) {
+                    syncRemoteLiveState(remoteState);
+                }
             } else {
                 const remoteAt = Number(remoteState.eventAt) || 0;
                 const hasDebouncedSave = (typeof saveStatePendingPayloads !== 'undefined' && !!saveStatePendingPayloads[String(activeTournoiId)]);
-                if (remoteAt > lastEventAt && pendingRequests.length === 0 && !hasDebouncedSave && !(typeof isGeneratingTables !== 'undefined' && isGeneratingTables)) {
+                if (remoteAt > lastEventAt && pendingRequests.length === 0 && !hasDebouncedSave && !swapActive && !classementSavingActive && !(typeof isGeneratingTables !== 'undefined' && isGeneratingTables)) {
                     applyAuthoritativeTournamentState(activeTournoiId, remoteState, data.serverTime, { playEliminationSound: true });
                 } else if (chronoIsRunning && chronoEndTime) {
                     const changed = reconcileChronoState({ playSoundOnAdvance: true, logHistory: true, stopAtEnd: true });
                     updateChronoUI();
-                    if (changed) saveGameStateToSheet();
+                    if (changed && !swapActive && !classementSavingActive) saveGameStateToSheet();
                 }
             }
         } else {
             const hasPendingLocalAction = pendingRequests.length > 0 ||
+                swapActive ||
+                classementSavingActive ||
                 (typeof saveStatePendingPayloads !== 'undefined' && !!saveStatePendingPayloads[String(activeTournoiId)]) ||
                 (typeof isGeneratingTables !== 'undefined' && isGeneratingTables);
 
@@ -656,13 +673,13 @@ function restoreGameState(state) {
     renderLiveHistoryUI();
 }
 
-function saveGameStateToSheet() {
-    if (!scriptUrl || !activeTournoiId || !isMaster || !hasValidSession12h()) return;
+function buildSaveStatePayload() {
+    if (!scriptUrl || !activeTournoiId || !isMaster || !hasValidSession12h()) return null;
 
     const remoteState = appData.allStates && appData.allStates[activeTournoiId];
     if (!tablesGenerees && remoteState && remoteState.tablesGenerees) {
         console.warn("Sauvegarde bloquée : tablesGenerees est null localement alors que des tables existent sur le serveur.");
-        return;
+        return null;
     }
 
     ensureTablesMeta();
@@ -696,18 +713,38 @@ function saveGameStateToSheet() {
     if (!appData.allStates) appData.allStates = {};
     appData.allStates[activeTournoiId] = state;
 
-    const payload = {
+    return {
         tournoiId: activeTournoiId,
         action: "saveState",
         token: sessionToken,
         masterToken: sessionToken,
         state: state
     };
+}
+
+function saveGameStateToSheet() {
+    const payload = buildSaveStatePayload();
+    if (!payload) return;
 
     if (typeof scheduleDebouncedSaveState === 'function') {
         scheduleDebouncedSaveState(payload);
     } else {
         enqueuePostRequest(payload);
+    }
+}
+
+async function saveGameStateImmediateAndFlush() {
+    const payload = buildSaveStatePayload();
+    if (!payload) return;
+
+    if (typeof cancelDebouncedSaveState === 'function') {
+        cancelDebouncedSaveState(payload.tournoiId);
+    }
+    if (typeof enqueuePostRequest === 'function') {
+        enqueuePostRequest(payload);
+    }
+    if (typeof flushPendingQueue === 'function') {
+        await flushPendingQueue();
     }
 }
 

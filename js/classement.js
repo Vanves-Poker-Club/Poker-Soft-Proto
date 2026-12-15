@@ -20,8 +20,6 @@ function recomputeReverseRankingsForSNGTable(tableId) {
 
     if (totalTablePlayers <= 0) return;
 
-    // Classement à rebours : le premier éliminé a le plus grand rang (ex: #7 sur 7),
-    // l'élimination suivante a #6, etc., et le dernier survivant a #1.
     const sortedElims = [...tableElims].sort((a, b) => {
         const rankA = Number(a.classement) || 0;
         const rankB = Number(b.classement) || 0;
@@ -270,6 +268,8 @@ async function onDropClassement(event, targetPlayerName) {
 
     if (!srcItem || !dstItem) return;
 
+    const snapshotElimines = JSON.parse(JSON.stringify(joueursEliminesHistorique));
+
     try {
         if (isSNG) {
             if (String(srcItem.origTableId) !== String(dstItem.origTableId)) {
@@ -298,9 +298,16 @@ async function onDropClassement(event, targetPlayerName) {
             joueursEliminesHistorique = [...otherItems, ...tableList];
 
             setClassementSavingState(true, `Enregistrement du classement de ${getTableDisplayName(tableId)}...`);
-            saveGameStateToSheet();
-            if (typeof flushDebouncedSaveState === 'function') {
-                await flushDebouncedSaveState();
+
+            if (typeof buildSaveStatePayload === 'function' && typeof cancelDebouncedSaveState === 'function' && typeof enqueuePostRequest === 'function') {
+                cancelDebouncedSaveState(activeTournoiId);
+                const statePayload = buildSaveStatePayload();
+                if (statePayload) enqueuePostRequest(statePayload);
+            } else if (typeof saveGameStateToSheet === 'function') {
+                saveGameStateToSheet();
+                if (typeof flushDebouncedSaveState === 'function') {
+                    await flushDebouncedSaveState();
+                }
             }
 
             if (scriptUrl && activeTournoiId) {
@@ -342,9 +349,16 @@ async function onDropClassement(event, targetPlayerName) {
 
         joueursEliminesHistorique = eliminesTries;
         setClassementSavingState(true, "Enregistrement du classement du tournoi...");
-        saveGameStateToSheet();
-        if (typeof flushDebouncedSaveState === 'function') {
-            await flushDebouncedSaveState();
+
+        if (typeof buildSaveStatePayload === 'function' && typeof cancelDebouncedSaveState === 'function' && typeof enqueuePostRequest === 'function') {
+            cancelDebouncedSaveState(activeTournoiId);
+            const statePayload = buildSaveStatePayload();
+            if (statePayload) enqueuePostRequest(statePayload);
+        } else if (typeof saveGameStateToSheet === 'function') {
+            saveGameStateToSheet();
+            if (typeof flushDebouncedSaveState === 'function') {
+                await flushDebouncedSaveState();
+            }
         }
 
         let classementMap = {};
@@ -363,6 +377,10 @@ async function onDropClassement(event, targetPlayerName) {
                 await flushPendingQueue();
             }
         }
+    } catch (err) {
+        console.error("Erreur lors de la synchronisation du classement :", err);
+        joueursEliminesHistorique = snapshotElimines;
+        alert("⚠️ Impossible d'enregistrer le nouvel ordre du classement. L'ordre précédent a été rétabli.");
     } finally {
         setClassementSavingState(false, "");
     }
