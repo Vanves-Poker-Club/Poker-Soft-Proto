@@ -10,6 +10,7 @@ const APP_SCRIPT_URLS = [
     'js/tables.js?v=15',
     'js/live.js?v=17',
     'js/classement.js?v=10',
+    'js/music.js?v=1',
     'js/app.js?v=16'
 ];
 

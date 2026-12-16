@@ -4,400 +4,16 @@ const ELIMINATION_SOUNDS = [
     'assets/Spring.mp3'
 ];
 const TABLE_ALERT_SOUND = 'assets/alert.mp3';
-const MUSIC_FADE_DURATION_MS = 450;
-const MUSIC_PAUSE_ANTICIPATION_SEC = 0.6;
-const DEFAULT_MUSIC_VOLUME = 0.25;
 
 let eliminationSoundIndex = 0;
 let lastSeenEliminationAt = 0;
 let lastSeenTableAlertAt = 0;
 let isAppBootstrapped = false;
 
-
 let pendingEliminationContext = null;
 let isLoadingEliminationContext = false;
 let selectedPlayerForElimination = null;
 let eliminationContextRequestId = 0;
-
-// État de la musique de fond (Directeur uniquement)
-let musicAudioElement = null;
-let musicTrackIndex = 0;
-let musicVolume = DEFAULT_MUSIC_VOLUME;
-let musicMuted = false;
-let musicFadeRafId = null;
-let musicInitialized = false;
-let suppressNextMusicFadeIn = false;
-let hasUserGestureAfterLoad = false;
-
-function clamp01(val, fallback = DEFAULT_MUSIC_VOLUME) {
-    const n = Number(val);
-    if (isNaN(n) || !isFinite(n)) return fallback;
-    return Math.max(0, Math.min(1, n));
-}
-
-function loadMusicPreferences() {
-    let vol = DEFAULT_MUSIC_VOLUME;
-    let muted = false;
-    try {
-        if (typeof STORAGE_MUSIC_VOLUME_KEY !== 'undefined') {
-            const rawVol = localStorage.getItem(STORAGE_MUSIC_VOLUME_KEY);
-            if (rawVol !== null && rawVol !== '') {
-                vol = clamp01(rawVol, DEFAULT_MUSIC_VOLUME);
-            }
-        }
-        if (typeof STORAGE_MUSIC_MUTED_KEY !== 'undefined') {
-            const rawMuted = localStorage.getItem(STORAGE_MUSIC_MUTED_KEY);
-            if (rawMuted !== null) {
-                muted = (rawMuted === 'true' || rawMuted === '1');
-            }
-        }
-    } catch (e) {}
-    musicVolume = vol;
-    musicMuted = muted;
-}
-
-function saveMusicPreferences() {
-    try {
-        if (typeof STORAGE_MUSIC_VOLUME_KEY !== 'undefined') {
-            localStorage.setItem(STORAGE_MUSIC_VOLUME_KEY, String(musicVolume));
-        }
-        if (typeof STORAGE_MUSIC_MUTED_KEY !== 'undefined') {
-            localStorage.setItem(STORAGE_MUSIC_MUTED_KEY, musicMuted ? 'true' : 'false');
-        }
-    } catch (e) {}
-}
-
-function getEffectiveMusicTargetVolume() {
-    if (!isMaster || musicMuted) return 0;
-    return clamp01(musicVolume, DEFAULT_MUSIC_VOLUME);
-}
-
-function syncMusicControlUI() {
-    const controlBox = document.getElementById('master-music-control');
-    const btnToggle = document.getElementById('btn-music-toggle');
-    const slider = document.getElementById('music-volume-slider');
-    const label = document.getElementById('music-volume-label');
-
-    if (controlBox) {
-        controlBox.classList.toggle('hidden', !isMaster);
-    }
-
-    const pct = Math.round(clamp01(musicVolume, DEFAULT_MUSIC_VOLUME) * 100);
-    if (slider && String(slider.value) !== String(pct)) {
-        slider.value = String(pct);
-    }
-    if (label) {
-        label.innerText = musicMuted ? 'OFF' : `${pct}%`;
-    }
-    if (btnToggle) {
-        btnToggle.innerText = musicMuted ? '🎵🔇' : (pct > 0 ? '🎵🔊' : '🎵🔈');
-        btnToggle.classList.toggle('is-muted', !!musicMuted || pct === 0);
-        btnToggle.title = musicMuted
-            ? 'Activer la musique de fond (Directeur)'
-            : 'Couper la musique de fond (Directeur)';
-    }
-}
-
-function cancelMusicFade() {
-    if (musicFadeRafId !== null) {
-        cancelAnimationFrame(musicFadeRafId);
-        musicFadeRafId = null;
-    }
-}
-
-function ensureMusicAudioElement(trackIdx = null) {
-    const tracks = (typeof MUSIC_TRACKS !== 'undefined' && Array.isArray(MUSIC_TRACKS)) ? MUSIC_TRACKS : [];
-    const validTracks = tracks.map(t => String(t || '').trim()).filter(Boolean);
-    if (validTracks.length === 0) return null;
-
-    if (typeof trackIdx === 'number' && !isNaN(trackIdx)) {
-        musicTrackIndex = ((trackIdx % validTracks.length) + validTracks.length) % validTracks.length;
-    } else {
-        musicTrackIndex = ((musicTrackIndex % validTracks.length) + validTracks.length) % validTracks.length;
-    }
-
-    const targetSrc = encodeURI(validTracks[musicTrackIndex]);
-
-    if (!musicAudioElement) {
-        musicAudioElement = new Audio();
-        musicAudioElement.preload = 'auto';
-        musicAudioElement.loop = false;
-        musicAudioElement.volume = 0;
-
-        musicAudioElement.addEventListener('ended', () => {
-            const currentList = (typeof MUSIC_TRACKS !== 'undefined' && Array.isArray(MUSIC_TRACKS))
-                ? MUSIC_TRACKS.map(t => String(t || '').trim()).filter(Boolean)
-                : [];
-            if (currentList.length === 0) return;
-            musicTrackIndex = (musicTrackIndex + 1) % currentList.length;
-            if (!musicAudioElement) return;
-            musicAudioElement.src = encodeURI(currentList[musicTrackIndex]);
-            musicAudioElement.currentTime = 0;
-            if (shouldBackgroundMusicBeActive() && !isApproachingEndOfPauseLevel()) {
-                const targetVol = getEffectiveMusicTargetVolume();
-                musicAudioElement.volume = Math.min(targetVol, 0.02);
-                const p = musicAudioElement.play();
-                if (p && typeof p.catch === 'function') p.catch(() => {});
-                fadeMusicVolumeTo(targetVol, MUSIC_FADE_DURATION_MS);
-            }
-        });
-
-        musicAudioElement.addEventListener('error', () => {
-            const currentList = (typeof MUSIC_TRACKS !== 'undefined' && Array.isArray(MUSIC_TRACKS))
-                ? MUSIC_TRACKS.map(t => String(t || '').trim()).filter(Boolean)
-                : [];
-            if (currentList.length > 1) {
-                musicTrackIndex = (musicTrackIndex + 1) % currentList.length;
-            }
-        });
-    }
-
-    const currentDecoded = musicAudioElement.getAttribute('data-track-src') || '';
-    if (currentDecoded !== targetSrc) {
-        musicAudioElement.src = targetSrc;
-        musicAudioElement.setAttribute('data-track-src', targetSrc);
-        musicAudioElement.currentTime = 0;
-    }
-
-    return musicAudioElement;
-}
-
-function fadeMusicVolumeTo(targetVol, durationMs = MUSIC_FADE_DURATION_MS, onComplete = null) {
-    cancelMusicFade();
-    const audio = ensureMusicAudioElement();
-    if (!audio) {
-        if (typeof onComplete === 'function') onComplete();
-        return;
-    }
-
-    const clampedTarget = clamp01(targetVol, 0);
-    const startVol = clamp01(audio.volume, 0);
-
-    if (durationMs <= 0 || Math.abs(clampedTarget - startVol) < 0.005) {
-        audio.volume = clampedTarget;
-        if (clampedTarget <= 0.0001) {
-            audio.pause();
-        }
-        if (typeof onComplete === 'function') onComplete();
-        return;
-    }
-
-    const startTime = performance.now();
-    const step = (now) => {
-        if (!musicAudioElement) {
-            musicFadeRafId = null;
-            if (typeof onComplete === 'function') onComplete();
-            return;
-        }
-        const elapsed = now - startTime;
-        const progress = Math.min(1, elapsed / durationMs);
-        // Courbe quadratique douce
-        const eased = progress < 0.5
-            ? 2 * progress * progress
-            : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-
-        const nextVol = clamp01(startVol + (clampedTarget - startVol) * eased, clampedTarget);
-        musicAudioElement.volume = nextVol;
-
-        if (progress < 1) {
-            musicFadeRafId = requestAnimationFrame(step);
-        } else {
-            musicFadeRafId = null;
-            musicAudioElement.volume = clampedTarget;
-            if (clampedTarget <= 0.0001) {
-                musicAudioElement.pause();
-            }
-            if (typeof onComplete === 'function') onComplete();
-        }
-    };
-
-    musicFadeRafId = requestAnimationFrame(step);
-}
-
-function getCurrentLevelStruct() {
-    if (typeof getStructuresMapForActiveTournoi !== 'function') return null;
-    const structs = getStructuresMapForActiveTournoi();
-    return (structs && structs[niveauActuel]) ? structs[niveauActuel] : null;
-}
-
-function isCurrentLevelPause() {
-    const st = getCurrentLevelStruct();
-    return !!(st && st.isPause);
-}
-
-function getLiveRemainingSecondsPrecise() {
-    if (chronoIsRunning && chronoEndTime) {
-        return Math.max(0, (Number(chronoEndTime) - Date.now()) / 1000);
-    }
-    return Math.max(0, Number(secondesRestantes) || 0);
-}
-
-function isApproachingEndOfPauseLevel() {
-    if (!chronoIsRunning || !isCurrentLevelPause()) return false;
-    const remSec = getLiveRemainingSecondsPrecise();
-    return remSec > 0 && remSec <= MUSIC_PAUSE_ANTICIPATION_SEC;
-}
-
-function shouldBackgroundMusicBeActive() {
-    if (!isMaster) return false;
-    if (typeof hasValidSession12h === 'function' && !hasValidSession12h()) return false;
-    if (musicMuted || clamp01(musicVolume, 0) <= 0) return false;
-    if (suppressNextMusicFadeIn) return false;
-
-    const hasTables = (typeof tablesGenerees !== 'undefined' && tablesGenerees !== null);
-    const isFinished = !!(typeof activeTournoiId !== 'undefined' && activeTournoiId &&
-        appData && appData.tournoisTermines && appData.tournoisTermines[activeTournoiId]);
-
-    if (!hasTables && !isFinished) {
-        return false;
-    }
-
-    // "On ne joue pas" = horloge arrêtée/en pause OU niveau de pause actif
-    const isNotPlaying = (!chronoIsRunning) || isCurrentLevelPause();
-    return isNotPlaying;
-}
-
-function updateMusicPlaybackState(options = {}) {
-    const { immediateFadeOut = false, fadeDuration = MUSIC_FADE_DURATION_MS } = options;
-    if (!musicInitialized) {
-        initMusicController();
-    }
-    syncMusicControlUI();
-
-    const wantMusic = shouldBackgroundMusicBeActive();
-    const audio = ensureMusicAudioElement();
-
-    if (!wantMusic) {
-        if (musicAudioElement && !musicAudioElement.paused) {
-            if (immediateFadeOut || fadeDuration <= 0) {
-                cancelMusicFade();
-                musicAudioElement.volume = 0;
-                musicAudioElement.pause();
-            } else {
-                fadeMusicVolumeTo(0, fadeDuration);
-            }
-        } else if (musicAudioElement) {
-            cancelMusicFade();
-            musicAudioElement.volume = 0;
-        }
-        return;
-    }
-
-    if (!audio) return;
-
-    const targetVol = getEffectiveMusicTargetVolume();
-    if (audio.paused && (hasUserGestureAfterLoad || document.hasStoredUserActivation || true)) {
-        audio.volume = 0;
-        const playPromise = audio.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-            playPromise.catch(() => {});
-        }
-    }
-    fadeMusicVolumeTo(targetVol, fadeDuration);
-}
-
-function stopBackgroundMusicImmediately(resetPosition = false) {
-    cancelMusicFade();
-    if (musicAudioElement) {
-        try {
-            musicAudioElement.pause();
-            musicAudioElement.volume = 0;
-            if (resetPosition) {
-                musicAudioElement.currentTime = 0;
-            }
-        } catch (e) {}
-    }
-}
-
-function prepareMusicBeforeBip(onReadyToPlayBip, fadeMs = 140) {
-    suppressNextMusicFadeIn = true;
-    const playBipSafe = () => {
-        if (typeof onReadyToPlayBip === 'function') {
-            onReadyToPlayBip();
-        }
-    };
-
-    if (musicAudioElement && !musicAudioElement.paused && musicAudioElement.volume > 0.01) {
-        fadeMusicVolumeTo(0, fadeMs, () => {
-            if (musicAudioElement) {
-                musicAudioElement.pause();
-                musicAudioElement.volume = 0;
-            }
-            playBipSafe();
-        });
-    } else {
-        stopBackgroundMusicImmediately(false);
-        playBipSafe();
-    }
-}
-
-function releaseMusicSuppressionAfterTransition() {
-    suppressNextMusicFadeIn = false;
-    updateMusicPlaybackState();
-}
-
-function toggleMusicMute() {
-    if (!isMaster) return;
-    if (!musicInitialized) initMusicController();
-
-    if (!musicMuted && clamp01(musicVolume, 0) === 0) {
-        musicVolume = DEFAULT_MUSIC_VOLUME;
-    }
-    musicMuted = !musicMuted;
-    saveMusicPreferences();
-    syncMusicControlUI();
-    updateMusicPlaybackState({ immediateFadeOut: musicMuted });
-}
-
-function setMusicVolumeFromSlider(sliderValue) {
-    if (!isMaster) return;
-    if (!musicInitialized) initMusicController();
-
-    const pct = Math.max(0, Math.min(100, parseInt(sliderValue, 10) || 0));
-    musicVolume = pct / 100;
-    if (pct > 0 && musicMuted) {
-        musicMuted = false;
-    } else if (pct === 0) {
-        musicMuted = true;
-    }
-    saveMusicPreferences();
-    syncMusicControlUI();
-
-    if (shouldBackgroundMusicBeActive()) {
-        cancelMusicFade();
-        const audio = ensureMusicAudioElement();
-        if (audio) {
-            audio.volume = getEffectiveMusicTargetVolume();
-            if (audio.paused) {
-                const p = audio.play();
-                if (p && typeof p.catch === 'function') p.catch(() => {});
-            }
-        }
-    }
-}
-
-function initMusicController() {
-    if (typeof document !== 'undefined' && !document.body.dataset.musicUnlockBound) {
-        document.body.dataset.musicUnlockBound = '1';
-        const unlockMusicOnGesture = () => {
-            hasUserGestureAfterLoad = true;
-            if (isMaster && shouldBackgroundMusicBeActive()) {
-                updateMusicPlaybackState({ fadeDuration: MUSIC_FADE_DURATION_MS });
-            }
-        };
-        document.addEventListener('pointerdown', unlockMusicOnGesture, { passive: true, capture: true });
-        document.addEventListener('keydown', unlockMusicOnGesture, { passive: true, capture: true });
-    }
-
-    if (musicInitialized) {
-        syncMusicControlUI();
-        return;
-    }
-    loadMusicPreferences();
-    ensureMusicAudioElement(0);
-    musicInitialized = true;
-    syncMusicControlUI();
-}
 
 function escapeHtmlBasic(str) {
     return String(str || '')
@@ -849,8 +465,55 @@ function consignesContiennentUneAlerte(htmlTexte) {
     return htmlTexte.includes("CASSAGE") || htmlTexte.includes("casse") || htmlTexte.includes("RÉÉQUILIBRAGE") || htmlTexte.includes("TABLE FINALE") || htmlTexte.includes("⚠️") || htmlTexte.includes("🚨") || htmlTexte.includes("🏆");
 }
 
+function getStructuresMapForActiveTournoi() {
+    const tournoi = (typeof getActiveTournoi === 'function') ? getActiveTournoi() : null;
+    const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : 'MTT';
+    return (appData && appData.structures && appData.structures[type]) ? appData.structures[type] : {};
+}
+
+function getConfiguredLevelDurationSec(levelNum) {
+    const num = Math.max(1, Number(levelNum) || 1);
+    const structs = getStructuresMapForActiveTournoi();
+    const st = structs[num];
+
+    if (st) {
+        const rawSec = st.dureeSec ?? st.durationSec ?? st.seconds ?? st.secondes;
+        if (rawSec !== undefined && rawSec !== null && !isNaN(Number(rawSec)) && Number(rawSec) > 0) {
+            return Math.round(Number(rawSec));
+        }
+        const rawMin = st.dureeMin ?? st.duree ?? st.durationMin ?? st.duration ?? st.minutes;
+        if (rawMin !== undefined && rawMin !== null && !isNaN(Number(rawMin)) && Number(rawMin) > 0) {
+            const val = Number(rawMin);
+            return val >= 300 ? Math.round(val) : Math.round(val * 60);
+        }
+    }
+
+    if (typeof getDureeStructureSec === 'function') {
+        const fallbackSec = Number(getDureeStructureSec(num));
+        if (!isNaN(fallbackSec) && fallbackSec > 0) {
+            return fallbackSec >= 300 ? Math.round(fallbackSec) : Math.round(fallbackSec * 60);
+        }
+    }
+
+    return 20 * 60;
+}
+
+function isLevelPausedInStructure(levelNum) {
+    const num = Math.max(1, Number(levelNum) || 1);
+    const structs = getStructuresMapForActiveTournoi();
+    const st = structs[num];
+    if (!st) return false;
+    if (st.isPause === true) return true;
+    const typeStr = String(st.type || '').toUpperCase();
+    if (typeStr === 'PAUSE' || typeStr === 'BREAK') return true;
+    const label = String(st.label || st.nom || '').toUpperCase();
+    return label.includes('PAUSE') || label.includes('BREAK');
+}
+
 function initLive() {
-    initMusicController();
+    if (typeof initMusicController === 'function') {
+        initMusicController();
+    }
     if (typeof lockLiveInterfaceForSpectator === 'function') {
         lockLiveInterfaceForSpectator(!isMaster);
     }
@@ -880,7 +543,9 @@ function initLive() {
         verifierEtReequilibrer();
     }
     updateChronoUI();
-    updateMusicPlaybackState();
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState();
+    }
 }
 
 function marquerAlerteCompris() {
@@ -1013,7 +678,9 @@ function verifierEtReequilibrer(options = {}) {
 
             addLiveHistoryEntry('info', `🏆 <b>Tournoi terminé !</b> Vainqueur : <b>${dernierJoueur}</b> (#1)`, `mtt_win_${dernierJoueur}`);
             saveGameStateToSheet();
-            updateMusicPlaybackState();
+            if (typeof updateMusicPlaybackState === 'function') {
+                updateMusicPlaybackState();
+            }
 
             alert(`🏆 TOURNOI TERMINÉ !
 
@@ -1150,37 +817,35 @@ Le classement général va être mis à jour.`);
     }
 }
 
-function getStructuresMapForActiveTournoi() {
-    const tournoi = getActiveTournoi();
-    const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : 'MTT';
-    return (appData.structures && appData.structures[type]) ? appData.structures[type] : {};
-}
-
 function applyLevelTransitionAudioAndMusic(prevLevelWasPause, newLevelIsPause, playBip, isTournamentStart = false) {
     if (!isMaster) {
         if (playBip) jouerBipChangementNiveau();
         return;
     }
 
-    // Règle spécifique :
-    // - Si on passe à un niveau de pause : on démarre la musique (sans jouer bip.wav)
-    // - Si on sort d'un niveau de pause vers un vrai niveau : on coupe/met en pause la musique et on joue bip.wav
-    // - Si on démarre le tournoi ou passe à un vrai niveau : on joue bip.wav (musique coupée pendant le jeu)
     if (newLevelIsPause) {
-        suppressNextMusicFadeIn = false;
-        updateMusicPlaybackState({ fadeDuration: MUSIC_FADE_DURATION_MS });
+        if (typeof setMusicSuppressedForBip === 'function') {
+            setMusicSuppressedForBip(false);
+        }
+        if (typeof updateMusicPlaybackState === 'function') {
+            updateMusicPlaybackState({ isPauseLevel: true, isChronoRunning: chronoIsRunning });
+        }
         return;
     }
 
     if (prevLevelWasPause || isTournamentStart || playBip) {
-        prepareMusicBeforeBip(() => {
-            jouerBipChangementNiveau();
-            suppressNextMusicFadeIn = false;
-            updateMusicPlaybackState({ fadeDuration: 200 });
-        }, prevLevelWasPause ? 120 : 180);
-    } else {
-        suppressNextMusicFadeIn = false;
-        updateMusicPlaybackState();
+        if (typeof stopBackgroundMusicImmediately === 'function') {
+            stopBackgroundMusicImmediately(false);
+        }
+        if (typeof setMusicSuppressedForBip === 'function') {
+            setMusicSuppressedForBip(false);
+        }
+        jouerBipChangementNiveau();
+        if (typeof updateMusicPlaybackState === 'function') {
+            updateMusicPlaybackState({ isPauseLevel: false, isChronoRunning: chronoIsRunning });
+        }
+    } else if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState({ isPauseLevel: false, isChronoRunning: chronoIsRunning });
     }
 }
 
@@ -1194,16 +859,16 @@ function reconcileChronoState(options = {}) {
     const now = Date.now();
     if (chronoEndTime > now) {
         secondesRestantes = Math.max(0, Math.ceil((chronoEndTime - now) / 1000));
-        dureeNiveauSec = getDureeStructureSec(niveauActuel);
-        if (isMaster && isApproachingEndOfPauseLevel() && musicAudioElement && !musicAudioElement.paused) {
-            fadeMusicVolumeTo(0, 350);
+        dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
+        if (isMaster && isLevelPausedInStructure(niveauActuel) && typeof anticipationFadePauseMusicIfNeeded === 'function') {
+            anticipationFadePauseMusicIfNeeded((chronoEndTime - now) / 1000);
         }
         return false;
     }
 
     const structs = getStructuresMapForActiveTournoi();
     const niveauInitial = niveauActuel;
-    const initialWasPause = !!(structs[niveauInitial] && structs[niveauInitial].isPause);
+    const initialWasPause = isLevelPausedInStructure(niveauInitial);
     let advanced = false;
     let reachedEnd = false;
 
@@ -1211,13 +876,13 @@ function reconcileChronoState(options = {}) {
         const nextLevel = niveauActuel + 1;
         if (structs[nextLevel]) {
             niveauActuel = nextLevel;
-            dureeNiveauSec = getDureeStructureSec(niveauActuel);
+            dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
             chronoEndTime = chronoEndTime + (dureeNiveauSec * 1000);
             advanced = true;
 
             if (logHistory) {
                 const st = structs[niveauActuel] || {};
-                const blindsTxt = st.isPause ? 'PAUSE' : `${st.sb}/${st.bb}`;
+                const blindsTxt = isLevelPausedInStructure(niveauActuel) ? 'PAUSE' : `${st.sb}/${st.bb}`;
                 addLiveHistoryEntry(
                     'level',
                     `⏱️ Passage automatique : <b>${st.label || 'Niveau ' + niveauActuel}</b> (${blindsTxt})`,
@@ -1246,10 +911,10 @@ function reconcileChronoState(options = {}) {
     }
 
     if (advanced || niveauActuel !== niveauInitial) {
-        const newIsPause = !!(structs[niveauActuel] && structs[niveauActuel].isPause);
+        const newIsPause = isLevelPausedInStructure(niveauActuel);
         applyLevelTransitionAudioAndMusic(initialWasPause, newIsPause, playSoundOnAdvance, false);
-    } else if (reachedEnd && isMaster) {
-        updateMusicPlaybackState();
+    } else if (reachedEnd && isMaster && typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: chronoIsRunning });
     }
 
     if (reachedEnd && stopAtEnd) {
@@ -1260,7 +925,7 @@ function reconcileChronoState(options = {}) {
 }
 
 function updateChronoUI() {
-    const safeSec = Math.max(0, Number(secondesRestantes) || 0);
+    const safeSec = Math.max(0, Math.floor(Number(secondesRestantes) || 0));
     let m = Math.floor(safeSec / 60);
     let s = safeSec % 60;
     const elChrono = document.getElementById('live-chrono');
@@ -1269,13 +934,14 @@ function updateChronoUI() {
     }
 
     const structs = getStructuresMapForActiveTournoi();
-    const currentStruct = structs[niveauActuel] || {label: `Niveau ${niveauActuel}`, sb: 0, bb: 0, ante: 0};
+    const currentStruct = structs[niveauActuel] || { label: `Niveau ${niveauActuel}`, sb: 0, bb: 0, ante: 0 };
+    const isPause = isLevelPausedInStructure(niveauActuel);
 
     const elNiveau = document.getElementById('live-niveau');
     const elBlinds = document.getElementById('live-blinds');
     if (elNiveau) elNiveau.innerText = currentStruct.label;
     if (elBlinds) {
-        if (currentStruct.isPause) {
+        if (isPause) {
             elBlinds.innerText = "PAUSE";
         } else {
             elBlinds.innerHTML = `${currentStruct.sb} / ${currentStruct.bb} <span class="live-ante-line">(Ante ${currentStruct.ante})</span>`;
@@ -1286,7 +952,7 @@ function updateChronoUI() {
     if (elSuivant) {
         const nextStruct = structs[niveauActuel + 1];
         if (nextStruct) {
-            elSuivant.innerText = nextStruct.label + (nextStruct.isPause ? "" : ` (${nextStruct.sb}/${nextStruct.bb})`);
+            elSuivant.innerText = nextStruct.label + (isLevelPausedInStructure(niveauActuel + 1) ? "" : ` (${nextStruct.sb}/${nextStruct.bb})`);
         } else {
             elSuivant.innerText = "Dernier niveau";
         }
@@ -1295,7 +961,7 @@ function updateChronoUI() {
 
 function startChronoLoop(save = true) {
     chronoIsRunning = true;
-    dureeNiveauSec = getDureeStructureSec(niveauActuel);
+    dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
     if (!chronoEndTime) {
         chronoEndTime = Date.now() + (secondesRestantes * 1000);
     }
@@ -1330,7 +996,9 @@ function startChronoLoop(save = true) {
     }
 
     updateChronoUI();
-    updateMusicPlaybackState();
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: chronoIsRunning });
+    }
     if ((save || changedImmediately) && isMaster) {
         saveGameStateToSheet();
     }
@@ -1338,7 +1006,9 @@ function startChronoLoop(save = true) {
 
 function toggleChrono() {
     if (!checkMastershipBeforeAction()) return;
-    initMusicController();
+    if (typeof initMusicController === 'function') {
+        initMusicController();
+    }
 
     if (chronoIsRunning) {
         if (chronoEndTime) {
@@ -1354,27 +1024,38 @@ function toggleChrono() {
         if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
         addLiveHistoryEntry('level', `⏸️ Chrono mis en pause (${document.getElementById('live-chrono').innerText})`);
         updateChronoUI();
-        suppressNextMusicFadeIn = false;
-        updateMusicPlaybackState({ fadeDuration: MUSIC_FADE_DURATION_MS });
+        if (typeof setMusicSuppressedForBip === 'function') {
+            setMusicSuppressedForBip(false);
+        }
+        if (typeof updateMusicPlaybackState === 'function') {
+            updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: false });
+        }
         saveGameStateToSheet();
     } else {
-        const structs = getStructuresMapForActiveTournoi();
-        const curStruct = structs[niveauActuel] || {};
-        const isFirstStartOfTournament = (niveauActuel === 1 && secondesRestantes === getDureeStructureSec(1) && (!Array.isArray(liveActionHistory) || liveActionHistory.length === 0));
-
-        dureeNiveauSec = getDureeStructureSec(niveauActuel);
+        const isPause = isLevelPausedInStructure(niveauActuel);
+        dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
+        if (!secondesRestantes || secondesRestantes <= 0) {
+            secondesRestantes = dureeNiveauSec;
+        }
         chronoEndTime = Date.now() + (secondesRestantes * 1000);
         addLiveHistoryEntry('level', `▶️ Chrono démarré (Niveau ${niveauActuel})`);
 
-        if (curStruct.isPause) {
-            suppressNextMusicFadeIn = false;
+        if (isPause) {
+            if (typeof setMusicSuppressedForBip === 'function') {
+                setMusicSuppressedForBip(false);
+            }
             startChronoLoop(true);
-            updateMusicPlaybackState({ fadeDuration: MUSIC_FADE_DURATION_MS });
+            if (typeof updateMusicPlaybackState === 'function') {
+                updateMusicPlaybackState({ isPauseLevel: true, isChronoRunning: true });
+            }
         } else {
-            prepareMusicBeforeBip(() => {
-                jouerBipChangementNiveau();
-                releaseMusicSuppressionAfterTransition();
-            }, isFirstStartOfTournament ? 120 : 180);
+            if (typeof stopBackgroundMusicImmediately === 'function') {
+                stopBackgroundMusicImmediately(false);
+            }
+            if (typeof setMusicSuppressedForBip === 'function') {
+                setMusicSuppressedForBip(false);
+            }
+            jouerBipChangementNiveau();
             startChronoLoop(true);
         }
     }
@@ -1394,7 +1075,6 @@ function resetChrono() {
 
     closeActionDropdowns();
     pendingEliminationContext = null;
-    stopBackgroundMusicImmediately(true);
 
     if (chronoTimer) {
         clearInterval(chronoTimer);
@@ -1403,7 +1083,7 @@ function resetChrono() {
     chronoIsRunning = false;
     chronoEndTime = null;
     niveauActuel = 1;
-    dureeNiveauSec = getDureeStructureSec(1);
+    dureeNiveauSec = getConfiguredLevelDurationSec(1);
     secondesRestantes = dureeNiveauSec;
 
     const btn = document.getElementById('btn-chrono');
@@ -1466,6 +1146,13 @@ function resetChrono() {
     renderTablesUI();
     initLive();
 
+    if (typeof setMusicSuppressedForBip === 'function') {
+        setMusicSuppressedForBip(false);
+    }
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(1), isChronoRunning: false });
+    }
+
     const activeToken = (typeof getAuthTokenForRequests === 'function' ? getAuthTokenForRequests() : sessionToken) || masterToken;
     if (scriptUrl && activeTournoiId) {
         if (typeof cancelDebouncedSaveState === 'function') {
@@ -1493,15 +1180,14 @@ function changeLevelBy(delta, resetTime) {
     const newNiveau = niveauActuel + delta;
     const structs = getStructuresMapForActiveTournoi();
     if (newNiveau >= 1 && structs[newNiveau]) {
-        const prevStruct = structs[niveauActuel] || {};
-        const prevWasPause = !!prevStruct.isPause;
+        const prevWasPause = isLevelPausedInStructure(niveauActuel);
 
         niveauActuel = newNiveau;
-        dureeNiveauSec = getDureeStructureSec(niveauActuel);
+        dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
         if (resetTime) secondesRestantes = dureeNiveauSec;
 
         const st = structs[niveauActuel] || {};
-        const newIsPause = !!st.isPause;
+        const newIsPause = isLevelPausedInStructure(niveauActuel);
         const blindsTxt = newIsPause ? 'PAUSE' : `${st.sb}/${st.bb}`;
         addLiveHistoryEntry('level', `🎚️ Changement manuel : <b>${st.label || 'Niveau ' + niveauActuel}</b> (${blindsTxt})`);
 
@@ -1646,7 +1332,9 @@ async function eliminerJoueur(joueurParam) {
         if (json.winnerMTT) {
             appData.tournoisTermines[activeTournoiId] = json.winnerMTT;
             checkTournoiLockStatus();
-            updateMusicPlaybackState();
+            if (typeof updateMusicPlaybackState === 'function') {
+                updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: chronoIsRunning });
+            }
             alert(`🏆 TOURNOI TERMINÉ !\n\nVainqueur : ${json.winnerMTT}.\nLe classement général va être mis à jour.`);
             switchTab('classement');
             setTimeout(() => loadDataFromSheet(), 1500);
