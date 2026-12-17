@@ -76,6 +76,9 @@ function refreshGlobalSyncCadence() {
 
 function initAuthenticatedApp() {
     initThemeMode();
+    if (typeof initMusicController === 'function') {
+        initMusicController();
+    }
     updateDetailClassementLinks();
     if (typeof loadPendingQueue === 'function') {
         loadPendingQueue();
@@ -107,10 +110,16 @@ function initAuthenticatedApp() {
                 }
                 syncFromServerNow();
             }
+            if (typeof updateMusicPlaybackState === 'function') {
+                updateMusicPlaybackState();
+            }
         } else if (globalSyncTimer) {
             clearInterval(globalSyncTimer);
             globalSyncTimer = null;
             currentGlobalSyncIntervalMs = null;
+            if (typeof stopBackgroundMusicImmediately === 'function') {
+                stopBackgroundMusicImmediately(false);
+            }
         }
     });
 }
@@ -223,6 +232,10 @@ function applyAuthoritativeTournamentState(tournoiId, state, serverTime, options
     if (!document.getElementById('tab-classement').classList.contains('hidden') && !isDraggingClassement && !(typeof isSavingClassement !== 'undefined' && isSavingClassement)) {
         renderClassementUI();
     }
+
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState();
+    }
 }
 
 function applyServerPayload(data) {
@@ -327,6 +340,9 @@ function applyServerPayload(data) {
     }
 
     refreshGlobalSyncCadence();
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState();
+    }
 }
 
 function syncFromServerNow() {
@@ -579,6 +595,9 @@ function loadDataFromSheet() {
             document.getElementById('global-loader').style.display = 'none';
             isAppBootstrapped = true;
             startGlobalSync();
+            if (typeof updateMusicPlaybackState === 'function') {
+                updateMusicPlaybackState();
+            }
         })
         .catch(err => {
             console.error(err);
@@ -621,6 +640,9 @@ function resetLocalState() {
     updateChronoUI();
     renderTablesUI();
     renderLiveHistoryUI();
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState();
+    }
 }
 
 function restoreGameState(state) {
@@ -671,6 +693,9 @@ function restoreGameState(state) {
     refreshGlobalSyncCadence();
     renderTablesUI();
     renderLiveHistoryUI();
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState();
+    }
 }
 
 function buildSaveStatePayload() {
@@ -808,4 +833,8 @@ function switchTab(tab) {
     else if (tab === 'mtt') renderClassementGeneralMTTUI();
     else if (tab === 'sng') renderClassementGeneralSNGUI();
     else if (tab === 'membres' && typeof chargerMembresFirestoreAdmin === 'function') chargerMembresFirestoreAdmin();
+
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState();
+    }
 }

@@ -4,6 +4,7 @@ const ELIMINATION_SOUNDS = [
     'assets/Spring.mp3'
 ];
 const TABLE_ALERT_SOUND = 'assets/alert.mp3';
+
 let eliminationSoundIndex = 0;
 let lastSeenEliminationAt = 0;
 let lastSeenTableAlertAt = 0;
@@ -30,10 +31,17 @@ function formatHeureAction(dateObj = new Date()) {
     return `${h}:${m}:${s}`;
 }
 
-function formatTableSpan(tId, extraText = '') {
+function formatTableSpan(tId, extraText = '', options = {}) {
+    if (typeof buildTableBadgeHtml === 'function') {
+        return buildTableBadgeHtml(tId, extraText, options);
+    }
     const name = getTableDisplayName(tId);
     const color = getTableColor(tId);
-    return `<span style="color:${color}; font-weight:800;">${name}${extraText}</span>`;
+    const fgColor = (typeof getContrastingTextColor === 'function') ? getContrastingTextColor(color) : '#ffffff';
+    const safeBg = escapeHtmlBasic(color);
+    const safeFg = escapeHtmlBasic(fgColor);
+    const safeLabel = escapeHtmlBasic(`${name}${extraText}`);
+    return `<span class="table-badge-pill" style="--table-pill-bg:${safeBg}; --table-pill-fg:${safeFg}; background-color:${safeBg}; color:${safeFg};">${safeLabel}</span>`;
 }
 
 function resetEliminationPickerState() {
@@ -159,7 +167,7 @@ function selectPlayerForElimination(playerName) {
     if (metaEl) {
         const loc = findPlayerSeatLocation(cleanName);
         if (loc) {
-            metaEl.innerHTML = `<span style="color:${loc.tableColor}; font-weight:700;">${escapeHtmlBasic(loc.tableName)}</span> · Siège ${escapeHtmlBasic(loc.seat)}`;
+            metaEl.innerHTML = `${formatTableSpan(loc.tableId, '', { compact: true })} <span>· Siège ${escapeHtmlBasic(loc.seat)}</span>`;
         } else {
             metaEl.textContent = '';
         }
@@ -213,7 +221,7 @@ function renderEliminerTouchList(playersOverride = null) {
         const isSelected = !!(selectedPlayerForElimination && selectedPlayerForElimination.toLowerCase() === String(j).toLowerCase());
         const loc = findPlayerSeatLocation(j);
         const locHtml = loc
-            ? `<span class="elim-touch-seat" style="color:${loc.tableColor};">${escapeHtmlBasic(loc.tableName)} · S.${escapeHtmlBasic(loc.seat)}</span>`
+            ? `<span class="elim-touch-seat">${formatTableSpan(loc.tableId, ` · S.${loc.seat}`, { compact: true })}</span>`
             : '';
         const safeJsName = String(j).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
@@ -464,7 +472,55 @@ function consignesContiennentUneAlerte(htmlTexte) {
     return htmlTexte.includes("CASSAGE") || htmlTexte.includes("casse") || htmlTexte.includes("RÉÉQUILIBRAGE") || htmlTexte.includes("TABLE FINALE") || htmlTexte.includes("⚠️") || htmlTexte.includes("🚨") || htmlTexte.includes("🏆");
 }
 
+function getStructuresMapForActiveTournoi() {
+    const tournoi = (typeof getActiveTournoi === 'function') ? getActiveTournoi() : null;
+    const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : 'MTT';
+    return (appData && appData.structures && appData.structures[type]) ? appData.structures[type] : {};
+}
+
+function getConfiguredLevelDurationSec(levelNum) {
+    const num = Math.max(1, Number(levelNum) || 1);
+    const structs = getStructuresMapForActiveTournoi();
+    const st = structs[num];
+
+    if (st) {
+        const rawSec = st.dureeSec ?? st.durationSec ?? st.seconds ?? st.secondes;
+        if (rawSec !== undefined && rawSec !== null && !isNaN(Number(rawSec)) && Number(rawSec) > 0) {
+            return Math.round(Number(rawSec));
+        }
+        const rawMin = st.dureeMin ?? st.duree ?? st.durationMin ?? st.duration ?? st.minutes;
+        if (rawMin !== undefined && rawMin !== null && !isNaN(Number(rawMin)) && Number(rawMin) > 0) {
+            const val = Number(rawMin);
+            return val >= 300 ? Math.round(val) : Math.round(val * 60);
+        }
+    }
+
+    if (typeof getDureeStructureSec === 'function') {
+        const fallbackSec = Number(getDureeStructureSec(num));
+        if (!isNaN(fallbackSec) && fallbackSec > 0) {
+            return fallbackSec >= 300 ? Math.round(fallbackSec) : Math.round(fallbackSec * 60);
+        }
+    }
+
+    return 20 * 60;
+}
+
+function isLevelPausedInStructure(levelNum) {
+    const num = Math.max(1, Number(levelNum) || 1);
+    const structs = getStructuresMapForActiveTournoi();
+    const st = structs[num];
+    if (!st) return false;
+    if (st.isPause === true) return true;
+    const typeStr = String(st.type || '').toUpperCase();
+    if (typeStr === 'PAUSE' || typeStr === 'BREAK') return true;
+    const label = String(st.label || st.nom || '').toUpperCase();
+    return label.includes('PAUSE') || label.includes('BREAK');
+}
+
 function initLive() {
+    if (typeof initMusicController === 'function') {
+        initMusicController();
+    }
     if (typeof lockLiveInterfaceForSpectator === 'function') {
         lockLiveInterfaceForSpectator(!isMaster);
     }
@@ -494,6 +550,9 @@ function initLive() {
         verifierEtReequilibrer();
     }
     updateChronoUI();
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState();
+    }
 }
 
 function marquerAlerteCompris() {
@@ -544,7 +603,7 @@ function verifierEtReequilibrer(options = {}) {
 
                     addLiveHistoryEntry(
                         'info',
-                        `🏆 Vainqueur ${formatTableSpan(validTableNum)} : <b>${dernierTable}</b> (#1)`,
+                        `🏆 Vainqueur ${formatTableSpan(validTableNum, '', { compact: true })} : <b>${dernierTable}</b> (#1)`,
                         `sng_win_${validTableNum}_${dernierTable}`
                     );
                 }
@@ -626,6 +685,9 @@ function verifierEtReequilibrer(options = {}) {
 
             addLiveHistoryEntry('info', `🏆 <b>Tournoi terminé !</b> Vainqueur : <b>${dernierJoueur}</b> (#1)`, `mtt_win_${dernierJoueur}`);
             saveGameStateToSheet();
+            if (typeof updateMusicPlaybackState === 'function') {
+                updateMusicPlaybackState();
+            }
 
             alert(`🏆 TOURNOI TERMINÉ !
 
@@ -670,7 +732,7 @@ Le classement général va être mis à jour.`);
         });
 
         siegesLibres.sort(() => Math.random() - 0.5);
-        const closedTableColored = formatTableSpan(tableAFermerId);
+        const closedTableColored = formatTableSpan(tableAFermerId, '', { compact: true });
 
         let consignes = isFinalTableBreak
             ? `🏆 <b>TABLE FINALE (${totalJoueursActifs} joueurs) — La ${closedTableColored} casse :</b><br>`
@@ -680,7 +742,7 @@ Le classement général va être mis à jour.`);
         joueursAFermer.forEach((j, idx) => {
             if (siegesLibres[idx]) {
                 const destination = siegesLibres[idx];
-                const destColored = formatTableSpan(destination.tableId, ` · Siège ${destination.seat}`);
+                const destColored = formatTableSpan(destination.tableId, ` · Siège ${destination.seat}`, { compact: true });
                 consignes += `• <b>${j}</b> ➔ ${destColored}<br>`;
                 movesSummary.push(`<b>${j}</b> ➔ ${destColored}`);
 
@@ -725,7 +787,7 @@ Le classement général va être mis à jour.`);
         const joueursGrandeTable = tablesGenerees[tablePlusGrandeId].filter(s => s.player !== null).map(s => s.player);
         const joueurADeplacer = joueursGrandeTable[Math.floor(Math.random() * joueursGrandeTable.length)];
         const siegeLibre = tablesGenerees[tablePlusPetiteId].find(s => s.player === null);
-        const dstColored = formatTableSpan(tablePlusPetiteId, ` · Siège ${siegeLibre.seat}`);
+        const dstColored = formatTableSpan(tablePlusPetiteId, ` · Siège ${siegeLibre.seat}`, { compact: true });
 
         let consignes = `⚠️ <b>Rééquilibrage :</b><br>`;
         consignes += `• <b>${joueurADeplacer}</b> ➔ ${dstColored}`;
@@ -762,10 +824,36 @@ Le classement général va être mis à jour.`);
     }
 }
 
-function getStructuresMapForActiveTournoi() {
-    const tournoi = getActiveTournoi();
-    const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : 'MTT';
-    return (appData.structures && appData.structures[type]) ? appData.structures[type] : {};
+function applyLevelTransitionAudioAndMusic(prevLevelWasPause, newLevelIsPause, playBip, isTournamentStart = false) {
+    if (!isMaster) {
+        if (playBip) jouerBipChangementNiveau();
+        return;
+    }
+
+    if (newLevelIsPause) {
+        if (typeof setMusicSuppressedForBip === 'function') {
+            setMusicSuppressedForBip(false);
+        }
+        if (typeof updateMusicPlaybackState === 'function') {
+            updateMusicPlaybackState({ isPauseLevel: true, isChronoRunning: chronoIsRunning });
+        }
+        return;
+    }
+
+    if (prevLevelWasPause || isTournamentStart || playBip) {
+        if (typeof stopBackgroundMusicImmediately === 'function') {
+            stopBackgroundMusicImmediately(false);
+        }
+        if (typeof setMusicSuppressedForBip === 'function') {
+            setMusicSuppressedForBip(false);
+        }
+        jouerBipChangementNiveau();
+        if (typeof updateMusicPlaybackState === 'function') {
+            updateMusicPlaybackState({ isPauseLevel: false, isChronoRunning: chronoIsRunning });
+        }
+    } else if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState({ isPauseLevel: false, isChronoRunning: chronoIsRunning });
+    }
 }
 
 function reconcileChronoState(options = {}) {
@@ -778,12 +866,16 @@ function reconcileChronoState(options = {}) {
     const now = Date.now();
     if (chronoEndTime > now) {
         secondesRestantes = Math.max(0, Math.ceil((chronoEndTime - now) / 1000));
-        dureeNiveauSec = getDureeStructureSec(niveauActuel);
+        dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
+        if (isMaster && isLevelPausedInStructure(niveauActuel) && typeof anticipationFadePauseMusicIfNeeded === 'function') {
+            anticipationFadePauseMusicIfNeeded((chronoEndTime - now) / 1000);
+        }
         return false;
     }
 
     const structs = getStructuresMapForActiveTournoi();
     const niveauInitial = niveauActuel;
+    const initialWasPause = isLevelPausedInStructure(niveauInitial);
     let advanced = false;
     let reachedEnd = false;
 
@@ -791,13 +883,13 @@ function reconcileChronoState(options = {}) {
         const nextLevel = niveauActuel + 1;
         if (structs[nextLevel]) {
             niveauActuel = nextLevel;
-            dureeNiveauSec = getDureeStructureSec(niveauActuel);
+            dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
             chronoEndTime = chronoEndTime + (dureeNiveauSec * 1000);
             advanced = true;
 
             if (logHistory) {
                 const st = structs[niveauActuel] || {};
-                const blindsTxt = st.isPause ? 'PAUSE' : `${st.sb}/${st.bb}`;
+                const blindsTxt = isLevelPausedInStructure(niveauActuel) ? 'PAUSE' : `${st.sb}/${st.bb}`;
                 addLiveHistoryEntry(
                     'level',
                     `⏱️ Passage automatique : <b>${st.label || 'Niveau ' + niveauActuel}</b> (${blindsTxt})`,
@@ -825,8 +917,11 @@ function reconcileChronoState(options = {}) {
         secondesRestantes = Math.max(0, Math.ceil((chronoEndTime - now) / 1000));
     }
 
-    if (playSoundOnAdvance && (advanced || niveauActuel !== niveauInitial)) {
-        jouerBipChangementNiveau();
+    if (advanced || niveauActuel !== niveauInitial) {
+        const newIsPause = isLevelPausedInStructure(niveauActuel);
+        applyLevelTransitionAudioAndMusic(initialWasPause, newIsPause, playSoundOnAdvance, false);
+    } else if (reachedEnd && isMaster && typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: chronoIsRunning });
     }
 
     if (reachedEnd && stopAtEnd) {
@@ -837,7 +932,7 @@ function reconcileChronoState(options = {}) {
 }
 
 function updateChronoUI() {
-    const safeSec = Math.max(0, Number(secondesRestantes) || 0);
+    const safeSec = Math.max(0, Math.floor(Number(secondesRestantes) || 0));
     let m = Math.floor(safeSec / 60);
     let s = safeSec % 60;
     const elChrono = document.getElementById('live-chrono');
@@ -846,13 +941,14 @@ function updateChronoUI() {
     }
 
     const structs = getStructuresMapForActiveTournoi();
-    const currentStruct = structs[niveauActuel] || {label: `Niveau ${niveauActuel}`, sb: 0, bb: 0, ante: 0};
+    const currentStruct = structs[niveauActuel] || { label: `Niveau ${niveauActuel}`, sb: 0, bb: 0, ante: 0 };
+    const isPause = isLevelPausedInStructure(niveauActuel);
 
     const elNiveau = document.getElementById('live-niveau');
     const elBlinds = document.getElementById('live-blinds');
     if (elNiveau) elNiveau.innerText = currentStruct.label;
     if (elBlinds) {
-        if (currentStruct.isPause) {
+        if (isPause) {
             elBlinds.innerText = "PAUSE";
         } else {
             elBlinds.innerHTML = `${currentStruct.sb} / ${currentStruct.bb} <span class="live-ante-line">(Ante ${currentStruct.ante})</span>`;
@@ -863,7 +959,7 @@ function updateChronoUI() {
     if (elSuivant) {
         const nextStruct = structs[niveauActuel + 1];
         if (nextStruct) {
-            elSuivant.innerText = nextStruct.label + (nextStruct.isPause ? "" : ` (${nextStruct.sb}/${nextStruct.bb})`);
+            elSuivant.innerText = nextStruct.label + (isLevelPausedInStructure(niveauActuel + 1) ? "" : ` (${nextStruct.sb}/${nextStruct.bb})`);
         } else {
             elSuivant.innerText = "Dernier niveau";
         }
@@ -872,7 +968,7 @@ function updateChronoUI() {
 
 function startChronoLoop(save = true) {
     chronoIsRunning = true;
-    dureeNiveauSec = getDureeStructureSec(niveauActuel);
+    dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
     if (!chronoEndTime) {
         chronoEndTime = Date.now() + (secondesRestantes * 1000);
     }
@@ -907,6 +1003,9 @@ function startChronoLoop(save = true) {
     }
 
     updateChronoUI();
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: chronoIsRunning });
+    }
     if ((save || changedImmediately) && isMaster) {
         saveGameStateToSheet();
     }
@@ -914,6 +1013,9 @@ function startChronoLoop(save = true) {
 
 function toggleChrono() {
     if (!checkMastershipBeforeAction()) return;
+    if (typeof initMusicController === 'function') {
+        initMusicController();
+    }
 
     if (chronoIsRunning) {
         if (chronoEndTime) {
@@ -929,12 +1031,40 @@ function toggleChrono() {
         if (btn) { btn.innerText = "Start"; btn.className = "btn-green"; }
         addLiveHistoryEntry('level', `⏸️ Chrono mis en pause (${document.getElementById('live-chrono').innerText})`);
         updateChronoUI();
+        if (typeof setMusicSuppressedForBip === 'function') {
+            setMusicSuppressedForBip(false);
+        }
+        if (typeof updateMusicPlaybackState === 'function') {
+            updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: false });
+        }
         saveGameStateToSheet();
     } else {
-        dureeNiveauSec = getDureeStructureSec(niveauActuel);
+        const isPause = isLevelPausedInStructure(niveauActuel);
+        dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
+        if (!secondesRestantes || secondesRestantes <= 0) {
+            secondesRestantes = dureeNiveauSec;
+        }
         chronoEndTime = Date.now() + (secondesRestantes * 1000);
         addLiveHistoryEntry('level', `▶️ Chrono démarré (Niveau ${niveauActuel})`);
-        startChronoLoop(true);
+
+        if (isPause) {
+            if (typeof setMusicSuppressedForBip === 'function') {
+                setMusicSuppressedForBip(false);
+            }
+            startChronoLoop(true);
+            if (typeof updateMusicPlaybackState === 'function') {
+                updateMusicPlaybackState({ isPauseLevel: true, isChronoRunning: true });
+            }
+        } else {
+            if (typeof stopBackgroundMusicImmediately === 'function') {
+                stopBackgroundMusicImmediately(false);
+            }
+            if (typeof setMusicSuppressedForBip === 'function') {
+                setMusicSuppressedForBip(false);
+            }
+            jouerBipChangementNiveau();
+            startChronoLoop(true);
+        }
     }
 }
 
@@ -960,7 +1090,7 @@ function resetChrono() {
     chronoIsRunning = false;
     chronoEndTime = null;
     niveauActuel = 1;
-    dureeNiveauSec = getDureeStructureSec(1);
+    dureeNiveauSec = getConfiguredLevelDurationSec(1);
     secondesRestantes = dureeNiveauSec;
 
     const btn = document.getElementById('btn-chrono');
@@ -1023,6 +1153,13 @@ function resetChrono() {
     renderTablesUI();
     initLive();
 
+    if (typeof setMusicSuppressedForBip === 'function') {
+        setMusicSuppressedForBip(false);
+    }
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(1), isChronoRunning: false });
+    }
+
     const activeToken = (typeof getAuthTokenForRequests === 'function' ? getAuthTokenForRequests() : sessionToken) || masterToken;
     if (scriptUrl && activeTournoiId) {
         if (typeof cancelDebouncedSaveState === 'function') {
@@ -1050,17 +1187,21 @@ function changeLevelBy(delta, resetTime) {
     const newNiveau = niveauActuel + delta;
     const structs = getStructuresMapForActiveTournoi();
     if (newNiveau >= 1 && structs[newNiveau]) {
+        const prevWasPause = isLevelPausedInStructure(niveauActuel);
+
         niveauActuel = newNiveau;
-        dureeNiveauSec = getDureeStructureSec(niveauActuel);
+        dureeNiveauSec = getConfiguredLevelDurationSec(niveauActuel);
         if (resetTime) secondesRestantes = dureeNiveauSec;
 
         const st = structs[niveauActuel] || {};
-        const blindsTxt = st.isPause ? 'PAUSE' : `${st.sb}/${st.bb}`;
+        const newIsPause = isLevelPausedInStructure(niveauActuel);
+        const blindsTxt = newIsPause ? 'PAUSE' : `${st.sb}/${st.bb}`;
         addLiveHistoryEntry('level', `🎚️ Changement manuel : <b>${st.label || 'Niveau ' + niveauActuel}</b> (${blindsTxt})`);
 
-        jouerBipChangementNiveau();
         chronoEndTime = chronoIsRunning ? (Date.now() + (secondesRestantes * 1000)) : null;
         updateChronoUI();
+
+        applyLevelTransitionAudioAndMusic(prevWasPause, newIsPause, !newIsPause, false);
 
         if (chronoIsRunning) startChronoLoop(true);
         else saveGameStateToSheet();
@@ -1124,7 +1265,7 @@ async function eliminerJoueur(joueurParam) {
         btnConfirm.innerText = '⏳ Enregistrement...';
     }
 
-    const activeToken = (typeof getAuthTokenForRequests === 'function') ? getAuthTokenForRequests() : sessionToken;
+    const activeToken = (typeof getAuthTokenForRequests === 'function' ? getAuthTokenForRequests() : sessionToken);
 
     try {
         const res = await fetch(scriptUrl, {
@@ -1198,6 +1339,9 @@ async function eliminerJoueur(joueurParam) {
         if (json.winnerMTT) {
             appData.tournoisTermines[activeTournoiId] = json.winnerMTT;
             checkTournoiLockStatus();
+            if (typeof updateMusicPlaybackState === 'function') {
+                updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: chronoIsRunning });
+            }
             alert(`🏆 TOURNOI TERMINÉ !\n\nVainqueur : ${json.winnerMTT}.\nLe classement général va être mis à jour.`);
             switchTab('classement');
             setTimeout(() => loadDataFromSheet(), 1500);
@@ -1240,7 +1384,7 @@ function reintegrerJoueur() {
             if (targetSeat && targetSeat.player === null) {
                 targetSeat.player = joueur;
                 remplace = true;
-                placedLabel = ` ➔ ${formatTableSpan(origTableId, ` · Siège ${targetSeat.seat}`)}`;
+                placedLabel = ` ➔ ${formatTableSpan(origTableId, ` · Siège ${targetSeat.seat}`, { compact: true })}`;
             }
         }
         if (!remplace) {
@@ -1249,7 +1393,7 @@ function reintegrerJoueur() {
                 if (sLibre) {
                     sLibre.player = joueur;
                     remplace = true;
-                    placedLabel = ` ➔ ${formatTableSpan(tId, ` · Siège ${sLibre.seat}`)}`;
+                    placedLabel = ` ➔ ${formatTableSpan(tId, ` · Siège ${sLibre.seat}`, { compact: true })}`;
                     break;
                 }
             }

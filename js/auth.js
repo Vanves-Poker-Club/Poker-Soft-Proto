@@ -4,13 +4,14 @@ const STORAGE_THEME_KEY = 'poker_theme_mode_v1';
 const FIREBASE_SDK_VERSION = '10.14.1';
 
 const APP_SCRIPT_URLS = [
-    'js/state.js?v=9',
+    'js/state.js?v=10',
     'js/queue.js?v=9',
     'js/inscriptions.js?v=9',
-    'js/tables.js?v=15',
-    'js/live.js?v=14',
-    'js/classement.js?v=10',
-    'js/app.js?v=15'
+    'js/tables.js?v=17',
+    'js/live.js?v=19',
+    'js/classement.js?v=11',
+    'js/music.js?v=1',
+    'js/app.js?v=17'
 ];
 
 let scriptUrl = "";
@@ -300,6 +301,9 @@ function stopBackgroundLoopsIfPresent() {
     if (typeof chronoTimer !== 'undefined' && chronoTimer) {
         clearInterval(chronoTimer);
         chronoTimer = null;
+    }
+    if (typeof stopBackgroundMusicImmediately === 'function') {
+        stopBackgroundMusicImmediately();
     }
 }
 
@@ -900,6 +904,9 @@ async function deconnecterSession12h() {
     if (typeof clearPendingRequests === 'function') {
         clearPendingRequests();
     }
+    if (typeof stopBackgroundMusicImmediately === 'function') {
+        stopBackgroundMusicImmediately();
+    }
 
     try {
         await ensureFirebaseInitialized();
@@ -981,12 +988,16 @@ function mettreAJourBoutonMasterUI() {
     const btnMaster = document.getElementById('btn-master-toggle');
     const btnMembres = document.getElementById('btn-membres');
     const masterContainer = document.getElementById('master-last-minute-container');
+    const musicControl = document.getElementById('master-music-control');
 
     if (masterContainer) {
         masterContainer.style.display = isMaster ? 'flex' : 'none';
     }
     if (btnMembres) {
         btnMembres.classList.toggle('hidden', !isMaster);
+    }
+    if (musicControl) {
+        musicControl.classList.toggle('hidden', !isMaster);
     }
 
     if (btnMaster) {
@@ -1004,6 +1015,10 @@ function mettreAJourBoutonMasterUI() {
             btnMaster.classList.add('hidden');
             lockLiveInterfaceForSpectator(true);
         }
+    }
+
+    if (typeof updateMusicPlaybackState === 'function') {
+        updateMusicPlaybackState();
     }
 
     if (typeof renderTablesUI === 'function') {
