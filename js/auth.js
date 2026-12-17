@@ -7,11 +7,11 @@ const APP_SCRIPT_URLS = [
     'js/state.js?v=10',
     'js/queue.js?v=9',
     'js/inscriptions.js?v=9',
-    'js/tables.js?v=15',
-    'js/live.js?v=17',
-    'js/classement.js?v=10',
+    'js/tables.js?v=16',
+    'js/live.js?v=18',
+    'js/classement.js?v=11',
     'js/music.js?v=1',
-    'js/app.js?v=16'
+    'js/app.js?v=17'
 ];
 
 let scriptUrl = "";

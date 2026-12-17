@@ -105,9 +105,12 @@ function renderClassementUI() {
             let eliminesTable = joueursEliminesHistorique.filter(item => String(item.origTableId) === String(tNum));
             eliminesTable.sort((a, b) => a.classement - b.classement);
             const tColor = getTableColor(tNum);
+            const tablePill = (typeof buildTableBadgeHtml === 'function')
+                ? buildTableBadgeHtml(tNum, '', { compact: true })
+                : `<span style="color:${tColor}; font-weight:800;">${getTableDisplayName(tNum)}</span>`;
 
             html += `<div class="card" style="margin-bottom:1rem; border-left: 4px solid ${tColor};">
-                <h3 class="gold-heading" style="margin-top:0; font-size:1.05rem;">${getTableDisplayName(tNum)} - Classement</h3>`;
+                <h3 class="gold-heading" style="margin-top:0; font-size:1.05rem; display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">${tablePill} <span>- Classement</span></h3>`;
 
             if (eliminesTable.length === 0) {
                 html += `<p class="muted-text" style="font-style:italic; font-size:0.875rem;">Aucun joueur classé sur cette table pour le moment.</p>`;

@@ -72,6 +72,24 @@ function getTableColor(tId) {
     return (tablesMeta[tId] && tablesMeta[tId].color) ? tablesMeta[tId].color : getDefaultTableMeta(tId).color;
 }
 
+function escapeTableBadgeHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function buildTableBadgeHtml(tId, extraText = '', options = {}) {
+    const name = getTableDisplayName(tId);
+    const color = getTableColor(tId);
+    const extraClass = options.compact ? ' table-badge-pill-compact' : '';
+    const safeColor = escapeTableBadgeHtml(color);
+    const safeLabel = escapeTableBadgeHtml(`${name}${extraText}`);
+    return `<span class="table-badge-pill${extraClass}" style="--table-pill-color:${safeColor}; color:${safeColor}; border-color:${safeColor};">${safeLabel}</span>`;
+}
+
 function updateTableName(tId, newName) {
     if (isTournamentStartedForTableCustomization()) {
         renderTablesUI();
@@ -446,9 +464,14 @@ function buildCompactAssignmentBannerHtml() {
     if (myAssignment) {
         const cleanTableLabel = String(myAssignment.tableName || '').replace(/^table\s+/i, '').trim();
         const displayTablePart = cleanTableLabel ? `table ${cleanTableLabel}` : myAssignment.tableName;
+        const tablePill = buildTableBadgeHtml(myAssignment.tNum, '', { compact: true });
+        const seatPill = buildTableBadgeHtml(myAssignment.tNum, `Siège ${myAssignment.seatNum}`, { compact: true });
         return `
-            <div class="my-table-banner my-table-banner-compact" style="border-left-color:${myAssignment.color};">
-                Vous êtes à la <span class="my-table-accent" style="color:${myAssignment.color};">${displayTablePart}</span> siège <span class="my-table-accent" style="color:${myAssignment.color};">${myAssignment.seatNum}</span>
+            <div class="my-table-banner my-table-banner-compact" style="border-left-color:${escapeTableBadgeHtml(myAssignment.color)};">
+                <span>Vous êtes à la ${escapeTableBadgeHtml(displayTablePart)}</span>
+                ${tablePill}
+                <span>·</span>
+                ${seatPill}
             </div>
         `;
     }

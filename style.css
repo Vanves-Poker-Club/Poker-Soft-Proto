@@ -25,6 +25,8 @@
     --history-move-bg: #291d0e;
     --history-text: #e2e8f0;
     --card-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+    --table-pill-bg: rgba(255, 255, 255, 0.95);
+    --table-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
 body.theme-light {
@@ -54,6 +56,8 @@ body.theme-light {
     --history-move-bg: #fffbeb;
     --history-text: #1e293b;
     --card-shadow: 0 2px 6px -1px rgba(15, 23, 42, 0.08);
+    --table-pill-bg: rgba(255, 255, 255, 0.96);
+    --table-pill-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
 }
 
 body { font-family: ui-sans-serif, system-ui, sans-serif; background-color: var(--bg-page); color: var(--text-main); margin: 0; padding: 0; display: flex; flex-direction: column; min-height: 100vh; transition: background-color 0.2s, color 0.2s; }
@@ -95,6 +99,28 @@ button { cursor: pointer; font-weight: bold; border: none; transition: backgroun
 body.theme-light .btn-disabled { background-color: #cbd5e1 !important; color: #64748b !important; }
 .btn-tab { padding: 0.5rem 0.75rem; border-radius: 0.375rem; font-weight: 500; font-size: 0.875rem; width: auto; display: inline-block; margin: 0; background-color: var(--tab-bg); color: var(--tab-text); }
 .btn-theme { border: 1px solid var(--border-input); font-weight: 600; }
+
+/* Pastille claire + bordure couleur de table (garantit le contraste même sur Table Noire) */
+.table-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    padding: 0.08em 0.52em;
+    border-radius: 9999px;
+    background-color: var(--table-pill-bg);
+    border: 1.5px solid var(--table-pill-color, #111827);
+    color: var(--table-pill-color, #111827);
+    box-shadow: var(--table-pill-shadow);
+    font-weight: 800;
+    line-height: 1.25;
+    vertical-align: baseline;
+    white-space: nowrap;
+}
+
+.table-badge-pill-compact {
+    padding: 0.05em 0.45em;
+    font-size: 0.85em;
+}
 
 /* Contrôle musique Directeur (à côté du bouton Jour/Nuit) */
 .music-control-box {
@@ -326,7 +352,7 @@ body.theme-light .elim-touch-btn.selected {
     font-size: 0.78rem;
     font-weight: 700;
     white-space: nowrap;
-    opacity: 0.92;
+    opacity: 0.96;
 }
 
 .elim-confirm-panel {
@@ -363,8 +389,14 @@ body.theme-light .elim-confirm-panel {
 }
 
 .elim-confirm-meta {
-    font-size: 0.85rem;
+    font-size: 0.92rem;
+    margin-top: 0.35rem;
     margin-bottom: 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
 }
 
 .elim-confirm-actions {
@@ -391,7 +423,7 @@ body.theme-light .elim-confirm-panel {
 
 .live-consignes-box {
     font-size: 1.75rem;
-    line-height: 1.45;
+    line-height: 1.55;
     padding: 1rem 1.15rem;
 }
 
@@ -422,7 +454,7 @@ body.theme-light .elim-confirm-panel {
 }
 
 .history-log { background-color: var(--bg-inset); border: 1px solid var(--border-color); border-radius: 0.375rem; padding: 0.5rem 0.65rem; max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.4rem; }
-.history-item { font-size: 0.82rem; line-height: 1.35; padding: 0.35rem 0.5rem; border-radius: 0.25rem; background-color: var(--history-item-bg); border-left: 3px solid var(--text-faint); color: var(--history-text); }
+.history-item { font-size: 0.82rem; line-height: 1.45; padding: 0.35rem 0.5rem; border-radius: 0.25rem; background-color: var(--history-item-bg); border-left: 3px solid var(--text-faint); color: var(--history-text); }
 .history-item.type-elim { border-left-color: #f43f5e; }
 .history-item.type-reint { border-left-color: #3b82f6; }
 .history-item.type-move { border-left-color: #f59e0b; background-color: var(--history-move-bg); }
@@ -497,7 +529,7 @@ body.theme-light .table-swap-lock-banner {
     color: #0369a1;
 }
 
-.classement-item { display: flex; justify-content: space-between; background: var(--bg-inset); padding: 0.5rem 1rem; border-radius: 0.375rem; margin-bottom: 0.5rem; align-items: center; border: 1px solid var(--border-color); cursor: grab; }
+.classement-item { display: flex; justify-content: space-between; background: var(--bg-inset); padding: 0.5rem 1rem; border-radius: 0.375rem; margin-bottom: 0.5rem; align-items: center; border: 1px solid var(--border-color); cursor: grab; gap: 0.5rem; }
 .classement-item:active { cursor: grabbing; }
 .classement-item.drag-over { border-color: var(--accent-gold); background: var(--bg-hover); }
 .classement-item.no-drag { cursor: default; }
@@ -568,22 +600,15 @@ body.theme-light .seat-player.current-user-glacier-name {
     font-size: 1rem;
     font-weight: 600;
     color: var(--text-main);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
 }
 
 .my-table-banner-compact {
-    padding: 0.55rem 0.85rem;
+    padding: 0.6rem 0.9rem;
     margin-bottom: 0.25rem;
-    font-size: 0.92rem;
+    font-size: 0.95rem;
     border-left-width: 4px;
-}
-
-.my-table-accent {
-    font-weight: 800;
-    padding: 0.1rem 0.4rem;
-    border-radius: 0.25rem;
-    background-color: rgba(15, 23, 42, 0.55);
-}
-
-body.theme-light .my-table-accent {
-    background-color: rgba(15, 23, 42, 0.08);
 }

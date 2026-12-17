@@ -31,10 +31,15 @@ function formatHeureAction(dateObj = new Date()) {
     return `${h}:${m}:${s}`;
 }
 
-function formatTableSpan(tId, extraText = '') {
+function formatTableSpan(tId, extraText = '', options = {}) {
+    if (typeof buildTableBadgeHtml === 'function') {
+        return buildTableBadgeHtml(tId, extraText, options);
+    }
     const name = getTableDisplayName(tId);
     const color = getTableColor(tId);
-    return `<span style="color:${color}; font-weight:800;">${name}${extraText}</span>`;
+    const safeColor = escapeHtmlBasic(color);
+    const safeLabel = escapeHtmlBasic(`${name}${extraText}`);
+    return `<span class="table-badge-pill" style="--table-pill-color:${safeColor}; color:${safeColor}; border-color:${safeColor};">${safeLabel}</span>`;
 }
 
 function resetEliminationPickerState() {
@@ -160,7 +165,7 @@ function selectPlayerForElimination(playerName) {
     if (metaEl) {
         const loc = findPlayerSeatLocation(cleanName);
         if (loc) {
-            metaEl.innerHTML = `<span style="color:${loc.tableColor}; font-weight:700;">${escapeHtmlBasic(loc.tableName)}</span> · Siège ${escapeHtmlBasic(loc.seat)}`;
+            metaEl.innerHTML = `${formatTableSpan(loc.tableId, '', { compact: true })} <span>· Siège ${escapeHtmlBasic(loc.seat)}</span>`;
         } else {
             metaEl.textContent = '';
         }
@@ -214,7 +219,7 @@ function renderEliminerTouchList(playersOverride = null) {
         const isSelected = !!(selectedPlayerForElimination && selectedPlayerForElimination.toLowerCase() === String(j).toLowerCase());
         const loc = findPlayerSeatLocation(j);
         const locHtml = loc
-            ? `<span class="elim-touch-seat" style="color:${loc.tableColor};">${escapeHtmlBasic(loc.tableName)} · S.${escapeHtmlBasic(loc.seat)}</span>`
+            ? `<span class="elim-touch-seat">${formatTableSpan(loc.tableId, ` · S.${loc.seat}`, { compact: true })}</span>`
             : '';
         const safeJsName = String(j).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
@@ -596,7 +601,7 @@ function verifierEtReequilibrer(options = {}) {
 
                     addLiveHistoryEntry(
                         'info',
-                        `🏆 Vainqueur ${formatTableSpan(validTableNum)} : <b>${dernierTable}</b> (#1)`,
+                        `🏆 Vainqueur ${formatTableSpan(validTableNum, '', { compact: true })} : <b>${dernierTable}</b> (#1)`,
                         `sng_win_${validTableNum}_${dernierTable}`
                     );
                 }
@@ -725,7 +730,7 @@ Le classement général va être mis à jour.`);
         });
 
         siegesLibres.sort(() => Math.random() - 0.5);
-        const closedTableColored = formatTableSpan(tableAFermerId);
+        const closedTableColored = formatTableSpan(tableAFermerId, '', { compact: true });
 
         let consignes = isFinalTableBreak
             ? `🏆 <b>TABLE FINALE (${totalJoueursActifs} joueurs) — La ${closedTableColored} casse :</b><br>`
@@ -735,7 +740,7 @@ Le classement général va être mis à jour.`);
         joueursAFermer.forEach((j, idx) => {
             if (siegesLibres[idx]) {
                 const destination = siegesLibres[idx];
-                const destColored = formatTableSpan(destination.tableId, ` · Siège ${destination.seat}`);
+                const destColored = formatTableSpan(destination.tableId, ` · Siège ${destination.seat}`, { compact: true });
                 consignes += `• <b>${j}</b> ➔ ${destColored}<br>`;
                 movesSummary.push(`<b>${j}</b> ➔ ${destColored}`);
 
@@ -780,7 +785,7 @@ Le classement général va être mis à jour.`);
         const joueursGrandeTable = tablesGenerees[tablePlusGrandeId].filter(s => s.player !== null).map(s => s.player);
         const joueurADeplacer = joueursGrandeTable[Math.floor(Math.random() * joueursGrandeTable.length)];
         const siegeLibre = tablesGenerees[tablePlusPetiteId].find(s => s.player === null);
-        const dstColored = formatTableSpan(tablePlusPetiteId, ` · Siège ${siegeLibre.seat}`);
+        const dstColored = formatTableSpan(tablePlusPetiteId, ` · Siège ${siegeLibre.seat}`, { compact: true });
 
         let consignes = `⚠️ <b>Rééquilibrage :</b><br>`;
         consignes += `• <b>${joueurADeplacer}</b> ➔ ${dstColored}`;
@@ -1377,7 +1382,7 @@ function reintegrerJoueur() {
             if (targetSeat && targetSeat.player === null) {
                 targetSeat.player = joueur;
                 remplace = true;
-                placedLabel = ` ➔ ${formatTableSpan(origTableId, ` · Siège ${targetSeat.seat}`)}`;
+                placedLabel = ` ➔ ${formatTableSpan(origTableId, ` · Siège ${targetSeat.seat}`, { compact: true })}`;
             }
         }
         if (!remplace) {
@@ -1386,7 +1391,7 @@ function reintegrerJoueur() {
                 if (sLibre) {
                     sLibre.player = joueur;
                     remplace = true;
-                    placedLabel = ` ➔ ${formatTableSpan(tId, ` · Siège ${sLibre.seat}`)}`;
+                    placedLabel = ` ➔ ${formatTableSpan(tId, ` · Siège ${sLibre.seat}`, { compact: true })}`;
                     break;
                 }
             }
