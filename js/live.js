@@ -37,9 +37,11 @@ function formatTableSpan(tId, extraText = '', options = {}) {
     }
     const name = getTableDisplayName(tId);
     const color = getTableColor(tId);
-    const safeColor = escapeHtmlBasic(color);
+    const fgColor = (typeof getContrastingTextColor === 'function') ? getContrastingTextColor(color) : '#ffffff';
+    const safeBg = escapeHtmlBasic(color);
+    const safeFg = escapeHtmlBasic(fgColor);
     const safeLabel = escapeHtmlBasic(`${name}${extraText}`);
-    return `<span class="table-badge-pill" style="--table-pill-color:${safeColor}; color:${safeColor}; border-color:${safeColor};">${safeLabel}</span>`;
+    return `<span class="table-badge-pill" style="--table-pill-bg:${safeBg}; --table-pill-fg:${safeFg}; background-color:${safeBg}; color:${safeFg};">${safeLabel}</span>`;
 }
 
 function resetEliminationPickerState() {
