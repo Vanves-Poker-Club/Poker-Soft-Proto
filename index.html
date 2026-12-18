@@ -8,11 +8,11 @@
     <title>Vanves Poker Club Manager - Connected</title>
     <link rel="icon" type="image/png" href="assets/logo-club.jpg">
     <link rel="apple-touch-icon" href="assets/logo-club.jpg">
-    <link rel="stylesheet" href="style.css?v=9">
+    <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 
-    <div id="global-loader" style="display:none;">
+    <div id="global-loader" style="display:none;" role="status" aria-live="polite">
         <div class="big-loader"></div>
         <div>Chargement de la configuration et des données...</div>
     </div>
@@ -102,7 +102,7 @@
                 </div>
             </div>
 
-            <div id="gate-error-msg" style="color:#f43f5e; font-size:0.82rem; margin-top:0.75rem; min-height:1.1rem;"></div>
+            <div id="gate-error-msg" role="alert" aria-live="polite" style="color:#f43f5e; font-size:0.82rem; margin-top:0.75rem; min-height:1.1rem;"></div>
         </div>
     </div>
 
@@ -117,7 +117,7 @@
                 <h1>Vanves Poker Club Manager</h1>
                 <span id="queue-indicator"></span>
             </div>
-            <div class="nav-buttons">
+            <nav class="nav-buttons" aria-label="Navigation principale">
                 <button type="button" onclick="switchTab('inscriptions')" id="btn-inscriptions" class="btn-tab btn-amber">Inscriptions & Appel</button>
                 <button type="button" onclick="switchTab('tables')" id="btn-tables" class="btn-tab">Plans de Table</button>
                 <button type="button" onclick="switchTab('live')" id="btn-live" class="btn-tab">Live Tournoi</button>
@@ -133,7 +133,7 @@
                     <input type="range" id="music-volume-slider" class="music-volume-slider" min="0" max="100" step="1" value="25" oninput="setMusicVolumeFromSlider(this.value)" onchange="setMusicVolumeFromSlider(this.value)" aria-label="Volume de la musique de fond">
                     <span id="music-volume-label" class="music-volume-label">25%</span>
                 </div>
-            </div>
+            </nav>
         </header>
 
         <main>
@@ -143,16 +143,16 @@
                         <h2 class="section-heading" style="margin:0; font-size:1.125rem;">Inscriptions & Appel (MTT & SNG)</h2>
                         <span id="loading-status" class="muted-text" style="font-size:0.875rem;"></span>
                     </div>
-                    
+
                     <div class="grid-2">
                         <div>
-                            <label>Sélectionner le Tournoi :</label>
+                            <label for="select-tournoi">Sélectionner le Tournoi :</label>
                             <select id="select-tournoi" onchange="onTournoiChange()">
                                 <option value="">Chargement des tournois...</option>
                             </select>
                         </div>
                         <div>
-                            <label>Joueur / Pseudo :</label>
+                            <label for="select-joueur">Joueur / Pseudo :</label>
                             <select id="select-joueur">
                                 <option value="" disabled selected>-- Sélectionnez un joueur --</option>
                             </select>
@@ -226,7 +226,7 @@
 
                         <div id="elim-sync-notice" class="elim-sync-notice hidden"></div>
 
-                        <select id="select-eliminer" onchange="onSelectEliminerChange()" class="hidden" aria-hidden="true">
+                        <select id="select-eliminer" onchange="onSelectEliminerChange()" class="hidden" aria-hidden="true" tabindex="-1">
                             <option value="" disabled selected>-- Sélectionnez un joueur à éliminer --</option>
                         </select>
 
@@ -244,7 +244,7 @@
                     </div>
 
                     <div id="dropdown-reint-wrapper" class="live-action-popover hidden">
-                        <select id="select-reintegrer" onchange="onSelectReintegrerChange()" style="margin-bottom:0; flex:1;">
+                        <select id="select-reintegrer" onchange="onSelectReintegrerChange()" aria-label="Sélectionner un joueur à réintégrer" style="margin-bottom:0; flex:1;">
                             <option value="" disabled selected>-- Sélectionnez un joueur à réintégrer --</option>
                         </select>
                         <button type="button" onclick="closeActionDropdowns()" style="width:auto; margin:0; padding:0.5rem 0.75rem; background:#475569; color:white; font-size:0.875rem;" title="Fermer">✕</button>
@@ -256,7 +256,7 @@
                         <h3 class="section-heading" style="margin-top:0; font-size:1rem;">Consignes & Historique du Tournoi</h3>
 
                         <div style="margin-bottom:1.25rem;">
-                            <label>Consignes / Mouvements requis :</label>
+                            <label for="live-alertes">Consignes / Mouvements requis :</label>
                             <div id="live-alertes" class="alert live-consignes-box">
                                 Tournoi en cours. Toutes les tables sont équilibrées.
                             </div>
@@ -330,7 +330,7 @@
         </main>
     </div>
 
-    <script src="js/music.js?v=1"></script>
-    <script src="js/auth.js?v=18"></script>
+    <script src="js/music.js?v=2"></script>
+    <script src="js/auth.js?v=21"></script>
 </body>
 </html>

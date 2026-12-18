@@ -130,6 +130,41 @@ function updateClockOffsetFromPayload(data) {
     }
 }
 
+function normalizeAppDataWithHCFallbacks(incomingData, previousData = null) {
+    const prev = previousData || {};
+    const prevStructs = prev.structures || {};
+    const incStructs = (incomingData && incomingData.structures) ? incomingData.structures : {};
+
+    const merged = Object.assign({}, incomingData || {});
+    merged.joueurs = Array.isArray(merged.joueurs) ? merged.joueurs : (Array.isArray(prev.joueurs) ? prev.joueurs : []);
+    merged.tournois = Array.isArray(merged.tournois) ? merged.tournois : (Array.isArray(prev.tournois) ? prev.tournois : []);
+    merged.hcTournois = Array.isArray(merged.hcTournois) ? merged.hcTournois : (Array.isArray(prev.hcTournois) ? prev.hcTournois : []);
+    merged.inscriptions = (merged.inscriptions && typeof merged.inscriptions === 'object') ? merged.inscriptions : (prev.inscriptions || {});
+    merged.invitesByTournoi = (merged.invitesByTournoi && typeof merged.invitesByTournoi === 'object') ? merged.invitesByTournoi : (prev.invitesByTournoi || {});
+    merged.allStates = (merged.allStates && typeof merged.allStates === 'object') ? merged.allStates : (prev.allStates || {});
+    merged.tournoisTermines = (merged.tournoisTermines && typeof merged.tournoisTermines === 'object') ? merged.tournoisTermines : (prev.tournoisTermines || {});
+    merged.classementGeneralMTT = Array.isArray(merged.classementGeneralMTT) ? merged.classementGeneralMTT : (prev.classementGeneralMTT || []);
+    merged.classementGeneralSNG = Array.isArray(merged.classementGeneralSNG) ? merged.classementGeneralSNG : (prev.classementGeneralSNG || []);
+    merged.resultatsHorsChampionnat = (merged.resultatsHorsChampionnat && typeof merged.resultatsHorsChampionnat === 'object')
+        ? merged.resultatsHorsChampionnat
+        : (prev.resultatsHorsChampionnat || {});
+
+    merged.maxJoueursParTable = Number(merged.maxJoueursParTable) || Number(prev.maxJoueursParTable) || 6;
+    merged.startingStack = Number(merged.startingStack) || Number(prev.startingStack) || 20000;
+    merged.maxJoueursParTableSNG = Number(merged.maxJoueursParTableSNG) || Number(prev.maxJoueursParTableSNG) || merged.maxJoueursParTable;
+    merged.startingStackSNG = Number(merged.startingStackSNG) || Number(prev.startingStackSNG) || merged.startingStack;
+    merged.maxJoueursParTableHC = Number(merged.maxJoueursParTableHC) || Number(prev.maxJoueursParTableHC) || merged.maxJoueursParTable;
+    merged.startingStackHC = Number(merged.startingStackHC) || Number(prev.startingStackHC) || merged.startingStack;
+
+    merged.structures = {
+        MTT: incStructs.MTT || prevStructs.MTT || {},
+        SNG: incStructs.SNG || prevStructs.SNG || {},
+        HC: incStructs.HC || prevStructs.HC || {}
+    };
+
+    return merged;
+}
+
 function isIncomingEventNewer(state) {
     if (!state) return false;
     const incAt = Number(state.eventAt) || 0;
@@ -264,10 +299,26 @@ function applyServerPayload(data) {
         appData.allStates = mergedStates;
     }
 
-    appData.tournoisTermines = data.tournoisTermines || {};
+    appData.tournoisTermines = data.tournoisTermines || appData.tournoisTermines || {};
     appData.classementGeneralMTT = data.classementGeneralMTT || appData.classementGeneralMTT;
     appData.classementGeneralSNG = data.classementGeneralSNG || appData.classementGeneralSNG;
-    if (data.structures) appData.structures = data.structures;
+    if (data.hcTournois) appData.hcTournois = data.hcTournois;
+    if (data.resultatsHorsChampionnat) appData.resultatsHorsChampionnat = data.resultatsHorsChampionnat;
+    if (data.maxJoueursParTableHC) appData.maxJoueursParTableHC = Number(data.maxJoueursParTableHC);
+    if (data.startingStackHC) appData.startingStackHC = Number(data.startingStackHC);
+
+    if (data.structures) {
+        appData.structures = Object.assign(
+            { MTT: {}, SNG: {}, HC: {} },
+            appData.structures || {},
+            data.structures,
+            {
+                HC: (data.structures && data.structures.HC)
+                    ? data.structures.HC
+                    : ((appData.structures && appData.structures.HC) || {})
+            }
+        );
+    }
 
     if (data.inscriptions) {
         if (Date.now() - lastLocalInscriptionTime < 20000) {
@@ -520,8 +571,7 @@ function loadDataFromSheet() {
             }
 
             updateClockOffsetFromPayload(data);
-            appData = data;
-            if (data.structures) appData.structures = data.structures;
+            appData = normalizeAppDataWithHCFallbacks(data, appData);
 
             let actifDemare = null;
             let tablesPretesSansChrono = null;

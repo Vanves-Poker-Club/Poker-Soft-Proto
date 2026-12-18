@@ -329,7 +329,12 @@ function construireTablesAvecSurnombre(listeJoueurs, maxPerTable, finalTableSize
 function repartirTablesRecalculees(listeJoueurs) {
     const tour = getActiveTournoi();
     const isSNG = (tour && tour.type === 'SNG');
-    const maxPerTable = isSNG ? (appData.maxJoueursParTableSNG || appData.maxJoueursParTable || 6) : (appData.maxJoueursParTable || 6);
+    const isHC = (tour && tour.type === 'HC');
+    const maxPerTable = isSNG
+        ? (appData.maxJoueursParTableSNG || appData.maxJoueursParTable || 6)
+        : (isHC
+            ? (appData.maxJoueursParTableHC || appData.maxJoueursParTable || 6)
+            : (appData.maxJoueursParTable || 6));
     const finalTableSize = isSNG ? maxPerTable : getFinalTableSize(maxPerTable);
     listeJoueurs.sort(() => Math.random() - 0.5);
 
