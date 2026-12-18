@@ -375,7 +375,14 @@ function recalculerStatistiquesLive() {
     }
 
     const restantsCount = tousJoueursActifs.length;
-    const starting = appData.startingStack || 20000;
+    const tour = (typeof getActiveTournoi === 'function') ? getActiveTournoi() : null;
+    const isSNG = !!(tour && tour.type === 'SNG');
+    const isHC = !!(tour && tour.type === 'HC');
+    const starting = isSNG
+        ? (appData.startingStackSNG || appData.startingStack || 20000)
+        : (isHC
+            ? (appData.startingStackHC || appData.startingStack || 20000)
+            : (appData.startingStack || 20000));
     const totalInscrits = totalJoueursInitial || restantsCount;
     const avgStack = restantsCount > 0 ? Math.round((starting * totalInscrits) / restantsCount) : starting;
 
@@ -474,7 +481,7 @@ function consignesContiennentUneAlerte(htmlTexte) {
 
 function getStructuresMapForActiveTournoi() {
     const tournoi = (typeof getActiveTournoi === 'function') ? getActiveTournoi() : null;
-    const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : 'MTT';
+    const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : ((tournoi && tournoi.type === 'HC') ? 'HC' : 'MTT');
     return (appData && appData.structures && appData.structures[type]) ? appData.structures[type] : {};
 }
 
@@ -622,7 +629,10 @@ function verifierEtReequilibrer(options = {}) {
         return;
     }
 
-    const maxPerTable = appData.maxJoueursParTable || 6;
+    const isHC = (tour && tour.type === 'HC');
+    const maxPerTable = isHC
+        ? (appData.maxJoueursParTableHC || appData.maxJoueursParTable || 6)
+        : (appData.maxJoueursParTable || 6);
     const finalTableSize = getFinalTableSize(maxPerTable);
     let tablesActivesIds = [];
     let totalJoueursActifs = 0;

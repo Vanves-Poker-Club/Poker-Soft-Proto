@@ -38,15 +38,22 @@ if (!myClientId) {
 let appData = {
     joueurs: [],
     tournois: [],
+    hcTournois: [],
     prochainTournoiId: null,
     inscriptions: {},
+    invitesByTournoi: {},
     maxJoueursParTable: 6,
     startingStack: 20000,
-    structures: { MTT: {}, SNG: {} },
+    maxJoueursParTableSNG: 6,
+    startingStackSNG: 20000,
+    maxJoueursParTableHC: 6,
+    startingStackHC: 20000,
+    structures: { MTT: {}, SNG: {}, HC: {} },
     allStates: {},
     tournoisTermines: {},
     classementGeneralMTT: [],
-    classementGeneralSNG: []
+    classementGeneralSNG: [],
+    resultatsHorsChampionnat: {}
 };
 
 let activeTournoiId = null;
@@ -81,8 +88,30 @@ function getEstimatedNowMs() {
     return Date.now() + (Number(clockOffsetMs) || 0);
 }
 
+function isHCTournament(tournoiOrId) {
+    if (!tournoiOrId) return false;
+    if (typeof tournoiOrId === 'object') {
+        if (String(tournoiOrId.type || '').toUpperCase() === 'HC') return true;
+        return String(tournoiOrId.id || '').trim().toLowerCase().startsWith('hc_');
+    }
+    return String(tournoiOrId).trim().toLowerCase().startsWith('hc_');
+}
+
 function getActiveTournoi() {
-    return (appData.tournois || []).find(t => t.id === activeTournoiId) || null;
+    const found = (appData.tournois || []).find(t => String(t.id) === String(activeTournoiId));
+    if (found) return found;
+    if (!activeTournoiId) return null;
+    const idStr = String(activeTournoiId);
+    const isHC = isHCTournament(idStr);
+    const isSNG = idStr.toLowerCase().startsWith('sng_');
+    return {
+        id: idStr,
+        rawId: idStr.replace(/^(mtt_|sng_|hc_)/i, ''),
+        type: isHC ? 'HC' : (isSNG ? 'SNG' : 'MTT'),
+        intitule: idStr,
+        date: '',
+        displayLabel: idStr
+    };
 }
 
 function getDeadlineClassementLundi23h(dateStr) {
@@ -111,7 +140,10 @@ function getFinalTableSize(maxPerTable) {
 
 function getDureeStructureSec(numNiveau) {
     const tournoi = getActiveTournoi();
-    const type = (tournoi && tournoi.type === 'SNG') ? 'SNG' : 'MTT';
+    let type = 'MTT';
+    if (tournoi && tournoi.type === 'SNG') type = 'SNG';
+    else if (tournoi && tournoi.type === 'HC') type = 'HC';
+
     const structs = (appData.structures && appData.structures[type]) ? appData.structures[type] : {};
     const structActuelle = structs[numNiveau] || {};
     if (structActuelle.duree && !isNaN(structActuelle.duree) && Number(structActuelle.duree) > 0) {
