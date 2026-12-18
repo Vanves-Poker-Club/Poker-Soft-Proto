@@ -12,6 +12,7 @@ let isAppBootstrapped = false;
 
 let pendingEliminationContext = null;
 let isLoadingEliminationContext = false;
+let isEliminationInFlight = false;
 let selectedPlayerForElimination = null;
 let eliminationContextRequestId = 0;
 
@@ -124,6 +125,12 @@ function updateEliminationConfirmButtonState() {
     const btnConfirm = document.getElementById('btn-confirm-elim');
     if (!btnConfirm) return;
 
+    if (isEliminationInFlight) {
+        btnConfirm.disabled = true;
+        btnConfirm.innerText = '⏳ Enregistrement...';
+        return;
+    }
+
     if (!selectedPlayerForElimination) {
         btnConfirm.disabled = true;
         btnConfirm.innerText = 'Confirmer l’élimination';
@@ -152,7 +159,7 @@ function showEliminationSyncNotice(message) {
 }
 
 function selectPlayerForElimination(playerName) {
-    if (!playerName) return;
+    if (!playerName || isEliminationInFlight) return;
     const cleanName = String(playerName).trim();
     selectedPlayerForElimination = cleanName;
     showEliminationSyncNotice('');
@@ -228,6 +235,7 @@ function renderEliminerTouchList(playersOverride = null) {
         return `
             <button type="button"
                 class="elim-touch-btn ${isSelected ? 'selected' : ''}"
+                ${isEliminationInFlight ? 'disabled' : ''}
                 onclick="selectPlayerForElimination('${safeJsName}')">
                 <span class="elim-touch-name">${escapeHtmlBasic(j)}</span>
                 ${locHtml}
@@ -248,6 +256,7 @@ async function toggleActionDropdown(mode) {
     if (!wrapElim || !wrapReint) return;
 
     if (mode === 'elim') {
+        if (isEliminationInFlight) return;
         if (!tablesGenerees) {
             alert("Les tables ne sont pas encore générées pour ce tournoi.");
             return;
@@ -305,7 +314,7 @@ document.addEventListener('keydown', function(e) {
     const tabLive = document.getElementById('tab-live');
     if (!tabLive || tabLive.classList.contains('hidden')) return;
 
-    if ((e.key === 'x' || e.key === 'X') && isMaster) {
+    if ((e.key === 'x' || e.key === 'X') && isMaster && !isEliminationInFlight) {
         e.preventDefault();
         toggleActionDropdown('elim');
     } else if (e.key === 'Escape') {
@@ -1219,7 +1228,7 @@ function changeLevelBy(delta, resetTime) {
 }
 
 async function confirmSelectedElimination() {
-    if (isLoadingEliminationContext) {
+    if (isLoadingEliminationContext || isEliminationInFlight) {
         updateEliminationConfirmButtonState();
         return;
     }
@@ -1229,6 +1238,8 @@ async function confirmSelectedElimination() {
 }
 
 async function eliminerJoueur(joueurParam) {
+    if (isEliminationInFlight) return;
+
     if (typeof hasValidSession12h === 'function' && !hasValidSession12h()) {
         if (typeof showLoginGate === 'function') {
             showLoginGate('spectator', 'Votre session a expiré. Veuillez vous reconnecter.');
@@ -1257,27 +1268,25 @@ async function eliminerJoueur(joueurParam) {
         : currentClock.secondesRestantes;
     pendingEliminationContext = null;
 
-    if (isMaster && typeof flushDebouncedSaveState === 'function') {
-        await flushDebouncedSaveState();
-    }
+    isEliminationInFlight = true;
 
     const btnElim = document.getElementById('btn-open-elim');
-    const btnConfirm = document.getElementById('btn-confirm-elim');
     const prevLabel = btnElim ? btnElim.innerText : '';
-    const prevConfirmLabel = btnConfirm ? btnConfirm.innerText : '';
-
     if (btnElim) {
         btnElim.disabled = true;
         btnElim.innerText = '⏳ Enregistrement...';
     }
-    if (btnConfirm) {
-        btnConfirm.disabled = true;
-        btnConfirm.innerText = '⏳ Enregistrement...';
-    }
 
-    const activeToken = (typeof getAuthTokenForRequests === 'function' ? getAuthTokenForRequests() : sessionToken);
+    // Ferme immédiatement le dialogue pour ne pas laisser un panneau grisé sous les yeux
+    closeActionDropdowns();
 
     try {
+        if (isMaster && typeof flushDebouncedSaveState === 'function') {
+            await flushDebouncedSaveState();
+        }
+
+        const activeToken = (typeof getAuthTokenForRequests === 'function' ? getAuthTokenForRequests() : sessionToken);
+
         const res = await fetch(scriptUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -1312,8 +1321,6 @@ async function eliminerJoueur(joueurParam) {
             alert("❌ " + (json.message || "Erreur lors de l'élimination."));
             return;
         }
-
-        closeActionDropdowns();
 
         const hasTableAlertOnThisElim = !!(
             json.state &&
@@ -1360,14 +1367,12 @@ async function eliminerJoueur(joueurParam) {
         console.error("Erreur lors de l'élimination serveur :", err);
         alert("⚠️ Impossible d'enregistrer l'élimination côté serveur (" + err.message + ").");
     } finally {
+        isEliminationInFlight = false;
         if (btnElim) {
             btnElim.disabled = false;
             btnElim.innerText = prevLabel || (isMaster ? 'Éliminer (X)' : 'Éliminer');
         }
-        if (btnConfirm) {
-            btnConfirm.innerText = prevConfirmLabel || 'Confirmer l’élimination';
-            updateEliminationConfirmButtonState();
-        }
+        updateEliminationConfirmButtonState();
     }
 }
 
