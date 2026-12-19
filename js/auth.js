@@ -4,14 +4,14 @@ const STORAGE_THEME_KEY = 'poker_theme_mode_v1';
 const FIREBASE_SDK_VERSION = '10.14.1';
 
 const APP_SCRIPT_URLS = [
-    'js/state.js?v=10',
-    'js/queue.js?v=9',
-    'js/inscriptions.js?v=10',
-    'js/tables.js?v=17',
-    'js/live.js?v=20',
-    'js/classement.js?v=11',
-    'js/music.js?v=1',
-    'js/app.js?v=17'
+    'js/state.js?v=11',
+    'js/queue.js?v=10',
+    'js/inscriptions.js?v=11',
+    'js/tables.js?v=18',
+    'js/live.js?v=21',
+    'js/classement.js?v=12',
+    'js/music.js?v=2',
+    'js/app.js?v=18'
 ];
 
 let scriptUrl = "";
