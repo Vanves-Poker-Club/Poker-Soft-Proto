@@ -83,6 +83,8 @@ let chronoIsRunning = false;
 let chronoTimer = null;
 let globalSyncTimer = null;
 let retryQueueTimer = null;
+let autoPausedFinalTable = false;
+let autoPausedFinalTableAt = 0;
 
 function getEstimatedNowMs() {
     return Date.now() + (Number(clockOffsetMs) || 0);

@@ -1064,6 +1064,8 @@ function toggleChrono() {
             secondesRestantes = dureeNiveauSec;
         }
         chronoEndTime = Date.now() + (secondesRestantes * 1000);
+        if (typeof autoPausedFinalTable !== 'undefined') autoPausedFinalTable = false;
+        if (typeof autoPausedFinalTableAt !== 'undefined') autoPausedFinalTableAt = 0;
         addLiveHistoryEntry('level', `▶️ Chrono démarré (Niveau ${niveauActuel})`);
 
         if (isPause) {
@@ -1148,6 +1150,8 @@ function resetChrono() {
     lastEventAt = 0;
     lastSeenEliminationAt = 0;
     lastSeenTableAlertAt = 0;
+    if (typeof autoPausedFinalTable !== 'undefined') autoPausedFinalTable = false;
+    if (typeof autoPausedFinalTableAt !== 'undefined') autoPausedFinalTableAt = 0;
 
     if (appData && appData.tournoisTermines && activeTournoiId && appData.tournoisTermines[activeTournoiId]) {
         delete appData.tournoisTermines[activeTournoiId];
@@ -1330,6 +1334,26 @@ async function eliminerJoueur(joueurParam) {
 
         if (json.state) {
             syncEliminationCursorsWithoutSound(json.state);
+            if (typeof autoPausedFinalTable !== 'undefined') {
+                autoPausedFinalTable = Boolean(json.state.autoPausedFinalTable);
+            }
+            if (typeof autoPausedFinalTableAt !== 'undefined') {
+                autoPausedFinalTableAt = Number(json.state.autoPausedFinalTableAt) || 0;
+            }
+            if (json.state.autoPausedFinalTable && !json.state.chronoIsRunning) {
+                chronoIsRunning = false;
+                chronoEndTime = null;
+                if (chronoTimer) {
+                    clearInterval(chronoTimer);
+                    chronoTimer = null;
+                }
+                const btnChrono = document.getElementById('btn-chrono');
+                if (btnChrono) { btnChrono.innerText = "Start"; btnChrono.className = "btn-green"; }
+                updateChronoUI();
+                if (isMaster && typeof updateMusicPlaybackState === 'function') {
+                    updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: false });
+                }
+            }
             if (typeof applyAuthoritativeTournamentState === 'function') {
                 applyAuthoritativeTournamentState(activeTournoiId, json.state, json.serverTime, { playEliminationSound: false });
             } else if (typeof syncFromServerNow === 'function') {
