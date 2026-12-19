@@ -112,6 +112,68 @@ function buildTableBadgeHtml(tId, extraText = '', options = {}) {
     return `<span class="table-badge-pill${extraClass}" style="--table-pill-bg:${safeBg}; --table-pill-fg:${safeFg}; background-color:${safeBg}; color:${safeFg};">${safeLabel}</span>`;
 }
 
+function getConfiguredMaxSeatsForActiveTournament() {
+    const tour = (typeof getActiveTournoi === 'function') ? getActiveTournoi() : null;
+    const isSNG = !!(tour && tour.type === 'SNG');
+    const isHC = !!(tour && tour.type === 'HC');
+    const configured = isSNG
+        ? (appData.maxJoueursParTableSNG || appData.maxJoueursParTable || 6)
+        : (isHC
+            ? (appData.maxJoueursParTableHC || appData.maxJoueursParTable || 6)
+            : (appData.maxJoueursParTable || 6));
+    return Math.min(9, Math.max(1, Number(configured) || 6));
+}
+
+function getTableSeatBounds(tId) {
+    const seats = (tablesGenerees && Array.isArray(tablesGenerees[tId])) ? tablesGenerees[tId] : [];
+    const currentCount = seats.length;
+    const actifsCount = seats.filter(s => s && s.player !== null).length;
+    const configuredMin = getConfiguredMaxSeatsForActiveTournament();
+    const minSeats = Math.min(9, Math.max(configuredMin, actifsCount));
+    const maxSeats = 9;
+    return {
+        currentCount,
+        actifsCount,
+        minSeats,
+        maxSeats,
+        canDecrease: currentCount > minSeats,
+        canIncrease: currentCount < maxSeats
+    };
+}
+
+function adjustTableSeatsCount(tId, delta) {
+    if (isTournamentStartedForTableCustomization()) {
+        renderTablesUI();
+        return;
+    }
+    if (!checkMastershipBeforeAction()) {
+        renderTablesUI();
+        return;
+    }
+    if (!tablesGenerees || !Array.isArray(tablesGenerees[tId])) return;
+
+    const bounds = getTableSeatBounds(tId);
+    const targetCount = Math.max(bounds.minSeats, Math.min(bounds.maxSeats, bounds.currentCount + delta));
+    if (targetCount === bounds.currentCount) return;
+
+    const seats = tablesGenerees[tId];
+    if (targetCount > seats.length) {
+        for (let s = seats.length + 1; s <= targetCount; s++) {
+            seats.push({ seat: s, player: null });
+        }
+    } else {
+        for (let i = seats.length - 1; i >= 0 && seats.length > targetCount; i--) {
+            if (seats[i].player === null) {
+                seats.splice(i, 1);
+            }
+        }
+        seats.forEach((s, idx) => { s.seat = idx + 1; });
+    }
+
+    renderTablesUI();
+    saveGameStateToSheet();
+}
+
 function updateTableName(tId, newName) {
     if (isTournamentStartedForTableCustomization()) {
         renderTablesUI();
@@ -281,7 +343,7 @@ function construireTablesAvecSurnombre(listeJoueurs, maxPerTable, finalTableSize
 
     const joueursEnSurnombre = capacitesParTable.reduce((acc, cap) => acc + Math.max(0, cap - maxPerTable), 0);
 
-    if (joueursEnSurnombre >= sansSurnombre.siegesVides) {
+    if (joueursEnSurnombre > sansSurnombre.siegesVides) {
         return sansSurnombre;
     }
 
@@ -575,8 +637,20 @@ function renderTablesUI() {
             `;
         });
 
+        let seatStepperHtml = '';
         let customizerHtml = '';
         if (canCustomizeTables) {
+            const bounds = getTableSeatBounds(tNum);
+            const decDisabled = !bounds.canDecrease ? 'disabled style="opacity:0.4; cursor:not-allowed;"' : '';
+            const incDisabled = !bounds.canIncrease ? 'disabled style="opacity:0.4; cursor:not-allowed;"' : '';
+            seatStepperHtml = `
+                <span style="display:inline-flex; align-items:center; gap:0.25rem; margin-left:0.4rem;">
+                    <button type="button" ${decDisabled} title="Réduire le nombre de sièges (min ${bounds.minSeats})" onclick="adjustTableSeatsCount('${tNum}', -1)" style="width:auto; margin:0; padding:0.1rem 0.45rem; font-size:0.8rem; line-height:1.1; border-radius:0.25rem; background:#334155; color:#fff;">-</button>
+                    <span class="muted-text" style="font-size:0.75rem;">${seats.length} pl.</span>
+                    <button type="button" ${incDisabled} title="Augmenter le nombre de sièges (max ${bounds.maxSeats})" onclick="adjustTableSeatsCount('${tNum}', 1)" style="width:auto; margin:0; padding:0.1rem 0.45rem; font-size:0.8rem; line-height:1.1; border-radius:0.25rem; background:#334155; color:#fff;">+</button>
+                </span>
+            `;
+
             const swatchesHtml = PALETTE_COULEURS_CLUB.map(c => {
                 const isActive = (c.hex.toLowerCase() === tableColor.toLowerCase()) ? 'active' : '';
                 const safeLabel = c.label.replace(/'/g, "\\'");
@@ -601,7 +675,10 @@ function renderTablesUI() {
                         <span class="table-color-dot" style="background:${tableColor};"></span>
                         <span>${tableName}</span>
                     </span>
-                    <span class="muted-text" style="font-size:0.75rem;">(${actifsCount} joueurs)</span>
+                    <span style="display:inline-flex; align-items:center;">
+                        <span class="muted-text" style="font-size:0.75rem;">(${actifsCount} joueurs)</span>
+                        ${seatStepperHtml}
+                    </span>
                 </div>
                 ${customizerHtml}
                 <div class="seat-list">${seatsHtml}</div>
