@@ -435,8 +435,26 @@ function inscrireDerniereMinute(joueur, clubPassword) {
             repartirTablesRecalculees(tousActifs);
             alert(`🔄 Tables réagencées pour intégrer ${joueur}.`);
         } else if (choix === "2") {
-            tablesGenerees[1].push({ seat: tablesGenerees[1].length + 1, player: joueur });
-            alert(`➕ ${joueur} accepté en extra sur ${getTableDisplayName(1)}.`);
+            let cibleExtraId = null;
+            let minActifs = Infinity;
+            for (const [tId, seats] of Object.entries(tablesGenerees)) {
+                const actifs = seats.filter(s => s.player !== null).length;
+                if (seats.length < 9 && actifs < minActifs) {
+                    minActifs = actifs;
+                    cibleExtraId = tId;
+                }
+            }
+            if (!cibleExtraId) {
+                const ids = Object.keys(tablesGenerees);
+                cibleExtraId = ids.reduce((best, id) => {
+                    const cBest = tablesGenerees[best].filter(s => s.player !== null).length;
+                    const cCur = tablesGenerees[id].filter(s => s.player !== null).length;
+                    return cCur < cBest ? id : best;
+                }, ids[0]);
+            }
+            const nextSeatNum = tablesGenerees[cibleExtraId].length + 1;
+            tablesGenerees[cibleExtraId].push({ seat: nextSeatNum, player: joueur });
+            alert(`➕ ${joueur} accepté en extra sur ${getTableDisplayName(cibleExtraId)} (Siège ${nextSeatNum}).`);
         } else {
             if (Array.isArray(appData.inscriptions[tournoiCibleId])) {
                 appData.inscriptions[tournoiCibleId] = appData.inscriptions[tournoiCibleId].filter(x => x !== joueur);

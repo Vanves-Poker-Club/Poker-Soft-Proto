@@ -48,8 +48,10 @@ function formatTableSpan(tId, extraText = '', options = {}) {
 function resetEliminationPickerState() {
     selectedPlayerForElimination = null;
     const confirmPanel = document.getElementById('elim-confirm-panel');
+    const listContainer = document.getElementById('elim-touch-list');
     const noticeEl = document.getElementById('elim-sync-notice');
     if (confirmPanel) confirmPanel.classList.add('hidden');
+    if (listContainer) listContainer.classList.remove('hidden');
     if (noticeEl) {
         noticeEl.textContent = '';
         noticeEl.classList.add('hidden');
@@ -179,6 +181,10 @@ function selectPlayerForElimination(playerName) {
             metaEl.textContent = '';
         }
     }
+    const listContainer = document.getElementById('elim-touch-list');
+    if (listContainer) {
+        listContainer.classList.add('hidden');
+    }
     if (confirmPanel) {
         confirmPanel.classList.remove('hidden');
     }
@@ -191,7 +197,9 @@ function cancelEliminationSelection() {
     selectedPlayerForElimination = null;
     showEliminationSyncNotice('');
     const confirmPanel = document.getElementById('elim-confirm-panel');
+    const listContainer = document.getElementById('elim-touch-list');
     if (confirmPanel) confirmPanel.classList.add('hidden');
+    if (listContainer) listContainer.classList.remove('hidden');
     renderEliminerTouchList(null);
     updateEliminationConfirmButtonState();
 }
@@ -275,6 +283,10 @@ async function toggleActionDropdown(mode) {
             fetchedAt: Date.now()
         };
 
+        const confirmPanel = document.getElementById('elim-confirm-panel');
+        const listContainer = document.getElementById('elim-touch-list');
+        if (confirmPanel) confirmPanel.classList.add('hidden');
+        if (listContainer) listContainer.classList.remove('hidden');
         renderEliminerTouchList(null);
         showEliminationSyncNotice('');
         updateEliminationConfirmButtonState();
@@ -533,6 +545,19 @@ function isLevelPausedInStructure(levelNum) {
     return label.includes('PAUSE') || label.includes('BREAK');
 }
 
+function updateCodePipiUI() {
+    const row = document.getElementById('stat-code-pipi-row');
+    const el = document.getElementById('stat-code-pipi');
+    if (!el) return;
+
+    const val = (typeof codePipi === 'string' && codePipi.trim())
+        ? codePipi.trim()
+        : 'c1739';
+
+    el.textContent = val;
+    if (row) row.classList.remove('hidden');
+}
+
 function initLive() {
     if (typeof initMusicController === 'function') {
         initMusicController();
@@ -548,6 +573,7 @@ function initLive() {
     }
 
     recalculerStatistiquesLive();
+    updateCodePipiUI();
     renderLiveHistoryUI();
     populateEliminerDropdown();
 
@@ -1064,6 +1090,8 @@ function toggleChrono() {
             secondesRestantes = dureeNiveauSec;
         }
         chronoEndTime = Date.now() + (secondesRestantes * 1000);
+        if (typeof autoPausedFinalTable !== 'undefined') autoPausedFinalTable = false;
+        if (typeof autoPausedFinalTableAt !== 'undefined') autoPausedFinalTableAt = 0;
         addLiveHistoryEntry('level', `▶️ Chrono démarré (Niveau ${niveauActuel})`);
 
         if (isPause) {
@@ -1148,6 +1176,8 @@ function resetChrono() {
     lastEventAt = 0;
     lastSeenEliminationAt = 0;
     lastSeenTableAlertAt = 0;
+    if (typeof autoPausedFinalTable !== 'undefined') autoPausedFinalTable = false;
+    if (typeof autoPausedFinalTableAt !== 'undefined') autoPausedFinalTableAt = 0;
 
     if (appData && appData.tournoisTermines && activeTournoiId && appData.tournoisTermines[activeTournoiId]) {
         delete appData.tournoisTermines[activeTournoiId];
@@ -1330,6 +1360,26 @@ async function eliminerJoueur(joueurParam) {
 
         if (json.state) {
             syncEliminationCursorsWithoutSound(json.state);
+            if (typeof autoPausedFinalTable !== 'undefined') {
+                autoPausedFinalTable = Boolean(json.state.autoPausedFinalTable);
+            }
+            if (typeof autoPausedFinalTableAt !== 'undefined') {
+                autoPausedFinalTableAt = Number(json.state.autoPausedFinalTableAt) || 0;
+            }
+            if (json.state.autoPausedFinalTable && !json.state.chronoIsRunning) {
+                chronoIsRunning = false;
+                chronoEndTime = null;
+                if (chronoTimer) {
+                    clearInterval(chronoTimer);
+                    chronoTimer = null;
+                }
+                const btnChrono = document.getElementById('btn-chrono');
+                if (btnChrono) { btnChrono.innerText = "Start"; btnChrono.className = "btn-green"; }
+                updateChronoUI();
+                if (isMaster && typeof updateMusicPlaybackState === 'function') {
+                    updateMusicPlaybackState({ isPauseLevel: isLevelPausedInStructure(niveauActuel), isChronoRunning: false });
+                }
+            }
             if (typeof applyAuthoritativeTournamentState === 'function') {
                 applyAuthoritativeTournamentState(activeTournoiId, json.state, json.serverTime, { playEliminationSound: false });
             } else if (typeof syncFromServerNow === 'function') {

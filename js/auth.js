@@ -18,6 +18,7 @@ let scriptUrl = "";
 let sheetUrl = "";
 let gidClassementMTT = "";
 let gidClassementSNG = "";
+let codePipi = "";
 let firebaseConfig = null;
 let configLoadedPromise = null;
 
@@ -173,6 +174,7 @@ function ensureAppConfigLoaded() {
             sheetUrl = config.sheetUrl || "";
             gidClassementMTT = config.gidClassementMTT || "";
             gidClassementSNG = config.gidClassementSNG || "";
+			codePipi = String(config.codePipi || "").trim();
             firebaseConfig = config.firebase || null;
             if (!scriptUrl) {
                 throw new Error("Propriété scriptUrl manquante dans config.json.");
