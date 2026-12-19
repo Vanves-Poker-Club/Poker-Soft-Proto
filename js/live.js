@@ -48,8 +48,10 @@ function formatTableSpan(tId, extraText = '', options = {}) {
 function resetEliminationPickerState() {
     selectedPlayerForElimination = null;
     const confirmPanel = document.getElementById('elim-confirm-panel');
+    const listContainer = document.getElementById('elim-touch-list');
     const noticeEl = document.getElementById('elim-sync-notice');
     if (confirmPanel) confirmPanel.classList.add('hidden');
+    if (listContainer) listContainer.classList.remove('hidden');
     if (noticeEl) {
         noticeEl.textContent = '';
         noticeEl.classList.add('hidden');
@@ -179,6 +181,10 @@ function selectPlayerForElimination(playerName) {
             metaEl.textContent = '';
         }
     }
+    const listContainer = document.getElementById('elim-touch-list');
+    if (listContainer) {
+        listContainer.classList.add('hidden');
+    }
     if (confirmPanel) {
         confirmPanel.classList.remove('hidden');
     }
@@ -191,7 +197,9 @@ function cancelEliminationSelection() {
     selectedPlayerForElimination = null;
     showEliminationSyncNotice('');
     const confirmPanel = document.getElementById('elim-confirm-panel');
+    const listContainer = document.getElementById('elim-touch-list');
     if (confirmPanel) confirmPanel.classList.add('hidden');
+    if (listContainer) listContainer.classList.remove('hidden');
     renderEliminerTouchList(null);
     updateEliminationConfirmButtonState();
 }
@@ -275,6 +283,10 @@ async function toggleActionDropdown(mode) {
             fetchedAt: Date.now()
         };
 
+        const confirmPanel = document.getElementById('elim-confirm-panel');
+        const listContainer = document.getElementById('elim-touch-list');
+        if (confirmPanel) confirmPanel.classList.add('hidden');
+        if (listContainer) listContainer.classList.remove('hidden');
         renderEliminerTouchList(null);
         showEliminationSyncNotice('');
         updateEliminationConfirmButtonState();
@@ -533,6 +545,19 @@ function isLevelPausedInStructure(levelNum) {
     return label.includes('PAUSE') || label.includes('BREAK');
 }
 
+function updateCodePipiUI() {
+    const row = document.getElementById('stat-code-pipi-row');
+    const el = document.getElementById('stat-code-pipi');
+    if (!el) return;
+
+    const val = (typeof codePipi === 'string' && codePipi.trim())
+        ? codePipi.trim()
+        : 'c1739';
+
+    el.textContent = val;
+    if (row) row.classList.remove('hidden');
+}
+
 function initLive() {
     if (typeof initMusicController === 'function') {
         initMusicController();
@@ -548,6 +573,7 @@ function initLive() {
     }
 
     recalculerStatistiquesLive();
+    updateCodePipiUI();
     renderLiveHistoryUI();
     populateEliminerDropdown();
 

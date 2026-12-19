@@ -268,6 +268,41 @@ li { padding: 0.5rem 0; border-bottom: 1px solid var(--border-color); display: f
     text-align: left;
 }
 
+/* Dialogue Éliminer en overlay au-dessus de tout le reste */
+#tab-live .card.text-center {
+    position: relative;
+    z-index: 20;
+}
+
+#dropdown-elim-wrapper.elim-picker-box {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 9500;
+    width: min(560px, calc(100vw - 2rem));
+    max-height: calc(100vh - 3rem);
+    overflow-y: auto;
+    margin: 0;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    border: 1px solid var(--border-input);
+    background-color: var(--bg-surface);
+}
+
+#dropdown-elim-wrapper.elim-picker-box::before {
+    content: "";
+    position: fixed;
+    inset: -100vmax;
+    background: rgba(2, 6, 23, 0.55);
+    backdrop-filter: blur(2px);
+    z-index: -1;
+    pointer-events: none;
+}
+
+#dropdown-elim-wrapper.hidden {
+    display: none !important;
+}
+
 .elim-picker-header {
     display: flex;
     align-items: center;
